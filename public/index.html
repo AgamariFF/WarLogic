@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#10161d" />
+    <title>WarLogic — Тактическая карта</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="preload" href="/fonts/cyrillic.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="/logo.svg" width="38" alt="" />WarLogic</div>
+      <nav aria-label="Разделы">
+        <button data-page="battle" aria-current="page"><i data-icon="map"></i>Карта</button>
+        <button data-page="journal"><i data-icon="journal"></i>Журнал</button>
+        <button data-page="data"><i data-icon="activity"></i>Телеметрия</button>
+      </nav>
+      <div class="actions">
+        <button
+          id="profile"
+          data-action="profile"
+          title="Профиль техники"
+          aria-label="Профиль техники"
+        ></button>
+        <button id="mode" data-action="source" aria-haspopup="dialog">
+          <span class="led"></span><span id="modeName">Подключение</span><i data-icon="down"></i>
+        </button>
+        <button id="pause" data-action="pause" aria-label="Пауза демо" title="Пауза демо" hidden>
+          <i data-icon="pause"></i>
+        </button>
+        <div class="divider"></div>
+        <button data-action="full" title="Во весь экран (F)" aria-label="Во весь экран">
+          <i data-icon="full"></i>
+        </button>
+        <button data-action="help" title="Справка (?)" aria-label="Справка">
+          <i data-icon="help"></i>
+        </button>
+        <button data-action="settings" title="Настройки" aria-label="Настройки">
+          <i data-icon="settings"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section id="battle" aria-label="Карта боя">
+        <div id="viewport">
+          <canvas
+            id="surface"
+            tabindex="0"
+            aria-label="Интерактивная карта. Выберите отметку на карте или в списке. Подсказки по клавише вопроса."
+          ></canvas>
+          <div class="maptools">
+            <div class="tools glass">
+              <button data-action="layers" id="layers" aria-expanded="false" aria-controls="layerMenu">
+                <i data-icon="layers"></i>Слои<i data-icon="down"></i>
+              </button>
+              <div class="divider"></div>
+              <button data-tool="ruler" title="Линейка (R)" aria-label="Линейка">
+                <i data-icon="ruler"></i>
+              </button>
+              <button data-tool="pin" title="Добавить метку (M)" aria-label="Добавить метку">
+                <i data-icon="pin"></i>
+              </button>
+              <button data-tool="enemy" title="Отметить противника (E)" aria-label="Отметить противника">
+                <i data-icon="tank"></i>
+              </button>
+              <button data-tool="self" title="Указать свою позицию (S)" aria-label="Указать свою позицию">
+                <i data-icon="arrow"></i>
+              </button>
+              <button data-action="grid" title="Перейти к сектору (G)" aria-label="Перейти к сектору">
+                <i data-icon="grid"></i>
+              </button>
+            </div>
+            <div id="layerMenu" class="glass" hidden></div>
+          </div>
+          <div class="north" title="Север вверху" aria-hidden="true">
+            С
+            <svg width="48" height="48" viewBox="0 0 48 48">
+              <circle
+                cx="24"
+                cy="24"
+                r="21.5"
+                stroke="#fff9"
+                stroke-dasharray="1 4.63"
+                stroke-width="3"
+                fill="#09151c77"
+              />
+              <path d="M24 7L13 37l11-6 11 6z" fill="#fff" />
+              <path d="M24 7v24l11 6z" fill="#9babba" />
+            </svg>
+          </div>
+          <div class="zoom">
+            <div class="glass">
+              <button data-action="in" title="Приблизить (+)" aria-label="Приблизить">
+                <i data-icon="plus"></i>
+              </button>
+              <button data-action="out" title="Отдалить (−)" aria-label="Отдалить">
+                <i data-icon="minus"></i>
+              </button>
+            </div>
+            <div class="glass">
+              <button data-action="fit" title="Показать всю карту (0)" aria-label="Показать всю карту">
+                <i data-icon="fit"></i>
+              </button>
+              <button
+                data-action="center"
+                title="Следить за своей позицией (C)"
+                aria-label="Следить за своей позицией"
+              >
+                <i data-icon="center"></i>
+              </button>
+              <button
+                data-action="compact"
+                id="expand"
+                title="Скрыть или вернуть панель (H)"
+                aria-label="Скрыть или вернуть панель"
+              >
+                <i data-icon="list"></i>
+              </button>
+            </div>
+          </div>
+          <div id="selfInfo" class="glass"></div>
+          <div id="instruments" class="glass" hidden></div>
+          <div id="compactTarget" class="compass-card glass" hidden></div>
+          <div id="cursor" class="glass" hidden></div>
+          <div id="waiting" hidden></div>
+          <div id="hint" class="glass" hidden></div>
+          <div id="toast" role="status" hidden></div>
+        </div>
+        <aside>
+          <section class="selection">
+            <div class="section-title">
+              <h2><i data-icon="target"></i>Выбранная цель</h2>
+              <button data-action="clear" title="Снять выбор (Esc)" aria-label="Снять выбор">
+                <i data-icon="close"></i>
+              </button>
+            </div>
+            <div id="selected"></div>
+          </section>
+          <section class="contacts">
+            <div class="section-title">
+              <h2>Объекты на карте <span id="count"></span></h2>
+              <button data-action="sort" title="Изменить сортировку" aria-label="Изменить сортировку">
+                <i data-icon="sort"></i>
+              </button>
+            </div>
+            <div id="tabs">
+              <button data-group="enemy">Противники</button><button data-group="ally">Союзники</button
+              ><button data-group="other">Метки</button>
+            </div>
+            <div id="quick"></div>
+            <div id="list"></div>
+          </section>
+          <div id="bottom"></div>
+        </aside>
+      </section>
+      <section id="journal" hidden class="page">
+        <div class="sheet">
+          <div class="page-title">
+            <h1>Журнал</h1>
+            <span id="journalMode"></span>
+          </div>
+          <div id="objectives"></div>
+          <div class="filters">
+            <div class="segmented">
+              <button data-feed="all" aria-pressed="true">Все</button
+              ><button data-feed="events">События</button><button data-feed="damage">Урон</button
+              ><button data-feed="chat">Чат</button>
+            </div>
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input id="query" type="search" placeholder="Поиск по журналу" aria-label="Поиск по журналу"
+            /></label>
+          </div>
+          <div id="feedNote"></div>
+          <div id="messages"></div>
+        </div>
+      </section>
+      <section id="data" hidden class="page">
+        <div class="sheet">
+          <div class="page-title">
+            <h1>Телеметрия</h1>
+            <span id="dataMode"></span>
+          </div>
+          <div id="summary"></div>
+          <div id="flightStats" hidden></div>
+          <div class="filters">
+            <h2>Данные игры</h2>
+            <label class="search"
+              ><i data-icon="search"></i
+              ><input id="param" type="search" placeholder="Найти параметр" aria-label="Найти параметр"
+            /></label>
+          </div>
+          <div id="channels"></div>
+        </div>
+      </section>
+    </main>
+    <dialog id="dialog" aria-labelledby="modalTitle">
+      <div class="section-title">
+        <h2 id="modalTitle"></h2>
+        <button data-action="close" title="Закрыть" aria-label="Закрыть"><i data-icon="close"></i></button>
+      </div>
+      <div id="content"></div>
+    </dialog>
+    <noscript>Для работы WarLogic включите JavaScript в браузере.</noscript>
+  </body>
+</html>
