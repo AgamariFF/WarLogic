@@ -206,7 +206,7 @@ export class Tracks {
       const start = p.path[0],
         elapsed = (at - start.at) / 1000
       p.speed = elapsed >= 0.7 ? (distance(start, p, d) / elapsed) * 3.6 : null
-      if (p.kind === 'zone') p.name = 'Точка ' + p.label
+      if (p.kind === 'zone') p.name = p.label === '•' ? 'Ориентир' : 'Точка ' + p.label
     }
     this.at = at
     this.prev = next

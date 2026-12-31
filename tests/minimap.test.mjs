@@ -117,6 +117,20 @@ test('A vehicle touching a respawn does not turn it into a capture point', () =>
   assert.equal(all.find((p) => p.kind === 'zone').side, 'ally')
 })
 
+test('A distinct vehicle overlapping a different-colour point remains selectable', () => {
+  const f = frame()
+  f.arrow(40, 143)
+  f.diamond(54, 138, blue)
+  f.box(61, 139, red, 9, 5)
+  f.box(87, 144, red, 9, 3)
+  const all = read(f)
+  const me = all.find((p) => p.group === 'player')
+  assert.equal(all.filter((p) => p.kind === 'zone').length, 1)
+  assert.equal(all.filter((p) => p.group === 'enemy').length, 2)
+  const nearest = new AutoSelection().update(me, all, d)
+  assert.ok(distance(me, nearest, d) < 120)
+})
+
 test('Capture diamonds use printed letters, not screen order or ownership', () => {
   const f = frame()
   f.arrow()

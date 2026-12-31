@@ -312,8 +312,12 @@ export function detect(frame, info) {
     )
       continue
     if (p.x < 5 * u || p.y < 5 * u || p.x > size - 5 * u || p.y > size - 5 * u) continue
-    if (zones.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 11 * u)) continue
-    if (bases.some((q) => Math.abs(p.x - q.x) < 19 * u && Math.abs(p.y - q.y) < 8 * u)) continue
+    // Drop fragments of the icon itself. A compact, contrasting vehicle
+    // marker can be drawn right across the edge of a friendly point.
+    const fragment = (q) => q.c === p.c || p.n < 20 * u * u || p.width < 7 * u || p.width > 11 * u
+    if (zones.some((q) => fragment(q) && Math.hypot(p.x - q.x, p.y - q.y) < 11 * u)) continue
+    if (bases.some((q) => fragment(q) && Math.abs(p.x - q.x) < 19 * u && Math.abs(p.y - q.y) < 8 * u))
+      continue
     out.push({ ...xy(p), icon: 'Tank', type: 'tank', color: tint(p.c) })
   }
   return out.length <= 80 ? out : []
