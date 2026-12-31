@@ -1,0 +1,320 @@
+// Read only the visible tactical grid. No inference outside the minimap.
+import { dimensions } from './public/logic.js'
+
+const red = 1,
+  blue = 2,
+  gold = 3,
+  white = 4
+function colour(b, g, r) {
+  if (r >= 145 && r - g >= 88 && r - b >= 90 && g < 115) return red
+  if (b >= 134 && b - g >= 60 && b - r >= 86 && r < 112) return blue
+  if (r >= 198 && g >= 158 && r - b > 38 && g - b > 24 && r >= g - 7 && r - g < 82) return gold
+  if (Math.min(r, g, b) > 175 && Math.max(r, g, b) - Math.min(r, g, b) < 37) return white
+  return 0
+}
+
+export function inspect(frame, info) {
+  const d = dimensions(info)
+  if (!d?.grid || !d.gx || !d.gy || info.hud_type !== 1) return
+  const { side, height, bytes } = frame
+  const size = Math.round(height * 0.3)
+  const offset = side - Math.round(height * 0.013) - size
+  if (offset < 0 || size < 150 || offset + size > side || bytes.length !== side * side * 4) return
+  const grid = d.grid,
+    unit = height / 1080
+  if (d.gx / grid.width < 0.04 || d.gy / grid.height < 0.04) return
+  const cols = new Float32Array(size),
+    rows = new Float32Array(size)
+  const classes = new Uint8Array(size * size)
+  for (let y = 0; y < size; y++) {
+    let k = ((y + offset) * side + offset) * 4
+    for (let x = 0; x < size; x++, k += 4) {
+      const b = bytes[k],
+        g = bytes[k + 1],
+        r = bytes[k + 2]
+      const lum = (r + g * 2 + b) / (4 * size)
+      rows[y] += lum
+      cols[x] += lum
+      classes[y * size + x] = colour(b, g, r)
+    }
+  }
+  function peaks(values, step, first = step) {
+    const scores = []
+    const span = Math.max(2, Math.round(2 * unit))
+    for (let v = first; v < size - span - 2; v += step) {
+      let best = -Infinity,
+        at = -1
+      for (let x = Math.round(v) - 2; x <= Math.round(v) + 2; x++) {
+        const diff = 0.5 * (values[x - span] + values[x + span]) - values[x]
+        if (diff > best) {
+          best = diff
+          at = x
+        }
+      }
+      scores.push([at, Math.round(best)])
+    }
+    return scores
+  }
+  const linesX = peaks(cols, (d.gx / grid.width) * size),
+    linesY = peaks(rows, (d.gy / grid.height) * size)
+  const halfX = peaks(cols, (d.gx / grid.width) * size, ((d.gx / grid.width) * size) / 2)
+  const halfY = peaks(rows, (d.gy / grid.height) * size, ((d.gy / grid.height) * size) / 2)
+  const seen = new Uint8Array(classes.length)
+  const queue = new Int32Array(classes.length)
+  const parts = []
+  for (let i = 0; i < classes.length; i++) {
+    const c = classes[i]
+    if (!c || seen[i]) continue
+    let tail = 1,
+      left = size,
+      top = size,
+      right = 0,
+      bottom = 0,
+      sx = 0,
+      sy = 0
+    queue[0] = i
+    seen[i] = 1
+    for (let front = 0; front < tail; front++) {
+      const j = queue[front],
+        x = j % size,
+        y = Math.floor(j / size)
+      left = Math.min(left, x)
+      top = Math.min(top, y)
+      right = Math.max(right, x)
+      bottom = Math.max(bottom, y)
+      sx += x
+      sy += y
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(size - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(size - 1, x + 1); nx++) {
+          const next = ny * size + nx
+          if (!seen[next] && classes[next] === c) {
+            queue[tail++] = next
+            seen[next] = 1
+          }
+        }
+      }
+    }
+    if (tail < Math.max(3, unit * unit * 3)) continue
+    const width = right - left + 1,
+      height = bottom - top + 1
+    parts.push({ c, left, top, width, height, n: tail, x: sx / tail, y: sy / tail })
+  }
+  return { d, grid, size, unit, classes, linesX, linesY, halfX, halfY, parts }
+}
+// Four pairs of opposite bright edges separate a capture diamond from a
+// vehicle symbol, which is much thinner. Check both neighbourhoods of each tip.
+export function diamonds({ size, unit: u, classes }) {
+  const found = []
+  const R = Math.round(9 * u)
+  const at = (x, y) => classes[Math.round(y) * size + Math.round(x)]
+  for (let y = R + 1; y < size - R - 1; y++)
+    for (let x = R + 1; x < size - R - 1; x++) {
+      const c = at(x, y - R + 1)
+      if (!c || c === gold || (at(x - R + 1, y) !== c && at(x + R - 1, y) !== c)) continue
+      let rim = 0,
+        outer = 0
+      for (let i = 0; i < 4; i++) {
+        const ax = [1, 0, -1, 0][i],
+          ay = [0, 1, 0, -1][i]
+        for (let j = 0; j <= 4; j++) {
+          const px = ax * (4 - j) - ay * j,
+            py = ay * (4 - j) + ax * j
+          if (
+            at(x + px * 1.94 * u, y + py * 1.94 * u) === c ||
+            at(x + px * 1.7 * u, y + py * 1.7 * u) === c
+          )
+            rim++
+          if (at(x + px * 2.85 * u, y + py * 2.85 * u) === c) outer++
+        }
+      }
+      if (rim < 12 || outer > 8) continue
+      const score = rim - outer * 0.8
+      const collision = found.findIndex((q) => Math.hypot(x - q.x, y - q.y) < 14 * u)
+      if (collision >= 0 && found[collision].score >= score) continue
+      const obj = { x, y, c, score }
+      if (collision >= 0) found[collision] = obj
+      else found.push(obj)
+    }
+  return found
+}
+
+// Match the printed character inside the diamond. Allow one pixel of
+// anti-aliasing variation. An unrecognised symbol is never assigned by order.
+const letters = {
+  A: [
+    '00011000',
+    '00111100',
+    '00111100',
+    '01100110',
+    '01100110',
+    '01111110',
+    '11111111',
+    '11000011',
+    '11000011',
+  ],
+  B: [
+    '11111100',
+    '11111110',
+    '11000110',
+    '11000110',
+    '11111100',
+    '11000110',
+    '11000011',
+    '11111111',
+    '11111110',
+  ],
+  C: [
+    '00111110',
+    '01111111',
+    '11100011',
+    '11000000',
+    '11000000',
+    '11000000',
+    '11100011',
+    '01111111',
+    '00111110',
+  ],
+}
+function readLetter(frame, view, p) {
+  const { size, unit } = view
+  const offset = frame.side - Math.round(frame.height * 0.013) - size
+  const ink = (x, y) => {
+    const n = ((Math.round(y) + offset) * frame.side + Math.round(x) + offset) * 4
+    return Math.max(frame.bytes[n], frame.bytes[n + 1], frame.bytes[n + 2]) < 110
+  }
+  let low = Infinity,
+    label = '•'
+  for (const [letter, rows] of Object.entries(letters)) {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        let misses = 0
+        for (let j = 0; j < 9; j++)
+          for (let i = 0; i < 8; i++) {
+            const dark = ink(p.x + (i - 3.5 + dx) * unit, p.y + (j - 4 + dy) * unit)
+            if (dark !== (rows[j][i] === '1')) misses++
+          }
+        if (misses < low) {
+          low = misses
+          label = letter
+        }
+      }
+  }
+  return low <= 21 ? label : '•'
+}
+
+function player(view) {
+  const { parts, unit: u, classes, size } = view
+  const points = []
+  for (const part of parts.filter((p) => p.c === gold)) {
+    if (points.some((p) => Math.hypot(p.x - part.x, p.y - part.y) < 9 * u)) continue
+    let sx = 0,
+      sy = 0,
+      n = 0,
+      glow = 0,
+      light = 0
+    let left = size,
+      right = 0,
+      top = size,
+      bottom = 0
+    const radius = Math.round(7 * u)
+    for (
+      let y = Math.max(0, Math.round(part.y) - radius);
+      y <= Math.min(size - 1, Math.round(part.y) + radius);
+      y++
+    ) {
+      for (
+        let x = Math.max(0, Math.round(part.x) - radius);
+        x <= Math.min(size - 1, Math.round(part.x) + radius);
+        x++
+      ) {
+        const c = classes[y * size + x]
+        if (c !== gold && c !== white) continue
+        if (c === gold) glow++
+        if (c === white) light++
+        sx += x
+        sy += y
+        n++
+        left = Math.min(left, x)
+        top = Math.min(top, y)
+        right = Math.max(right, x)
+        bottom = Math.max(bottom, y)
+      }
+    }
+    const w = right - left + 1,
+      h = bottom - top + 1
+    if (
+      glow < 5 * u * u ||
+      n < 12 * u * u ||
+      n > 88 * u * u ||
+      w < 4 * u ||
+      h < 4 * u ||
+      w > 13 * u ||
+      h > 13 * u ||
+      n > 0.88 * w * h
+    )
+      continue
+    points.push({ x: sx / n, y: sy / n, glow, light })
+  }
+  return points.length === 1 ? points[0] : null
+}
+export function detect(frame, info) {
+  const view = inspect(frame, info)
+  if (!view) return []
+  const { size, grid, unit: u, parts, linesX, linesY } = view
+  // Fail closed on menus, enlarged/rotated maps and unsupported HUD scales.
+  const aligned = (lines) =>
+    lines.length >= 3 &&
+    lines.filter(([x, contrast]) => x >= 0 && contrast >= 6).length >= Math.ceil(lines.length * 0.6)
+  if (!aligned(linesX) || !aligned(linesY) || (aligned(view.halfX) && aligned(view.halfY))) return []
+  const xy = (p) => ({
+    x: grid.left + (grid.width * (p.x + 0.5)) / size,
+    y: grid.top + (grid.height * (p.y + 0.5)) / size,
+  })
+  const tint = (c) => (c === red ? 'red' : c === blue ? 'blue' : 'white')
+  const me = player(view)
+  // A vehicle can touch its team's spawn symbol. Allow for the attached
+  // pixels so the diamond-shaped end of a base cannot become another zone.
+  const bases = parts.filter(
+    (p) =>
+      (p.c === blue || p.c === red) &&
+      p.width >= 24 * u &&
+      p.width <= 47 * u &&
+      p.height >= 9 * u &&
+      p.height <= 26 * u &&
+      p.n >= 135 * u * u &&
+      p.width >= p.height * 1.25,
+  )
+  const zones = diamonds(view).filter(
+    (p) => !bases.some((q) => Math.abs(p.x - q.x) < 24 * u && Math.abs(p.y - q.y) < 16 * u),
+  )
+  if (zones.length > 6) return []
+  const out = []
+  if (me) out.push({ ...xy(me), icon: 'Player', type: 'tank' })
+  for (const p of zones)
+    out.push({
+      ...xy(p),
+      type: 'capture_zone',
+      icon: 'capture_zone',
+      label: readLetter(frame, view, p),
+      color: tint(p.c),
+    })
+  for (const p of bases)
+    out.push({ ...xy(p), icon: 'respawn_base_tank', type: 'respawn_base_tank', color: tint(p.c) })
+  for (const p of parts) {
+    if (p.c !== red && p.c !== blue) continue
+    if (
+      p.width < 6 * u ||
+      p.width > 13 * u ||
+      p.height < 2 * u ||
+      p.height > 11 * u ||
+      p.n < 13 * u * u ||
+      p.n > 85 * u * u
+    )
+      continue
+    if (p.x < 5 * u || p.y < 5 * u || p.x > size - 5 * u || p.y > size - 5 * u) continue
+    if (zones.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 11 * u)) continue
+    if (bases.some((q) => Math.abs(p.x - q.x) < 19 * u && Math.abs(p.y - q.y) < 8 * u)) continue
+    out.push({ ...xy(p), icon: 'Tank', type: 'tank', color: tint(p.c) })
+  }
+  return out.length <= 80 ? out : []
+}

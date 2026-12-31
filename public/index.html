@@ -49,32 +49,17 @@
           <canvas
             id="surface"
             tabindex="0"
-            aria-label="Интерактивная карта. Выберите отметку на карте или в списке. Подсказки по клавише вопроса."
+            aria-label="Интерактивная карта. Автовыбор цели. Подсказки по клавише вопроса."
           ></canvas>
           <div class="maptools">
             <div class="tools glass">
               <button data-action="layers" id="layers" aria-expanded="false" aria-controls="layerMenu">
                 <i data-icon="layers"></i>Слои<i data-icon="down"></i>
               </button>
-              <div class="divider"></div>
-              <button data-tool="ruler" title="Линейка (R)" aria-label="Линейка">
-                <i data-icon="ruler"></i>
-              </button>
-              <button data-tool="pin" title="Добавить метку (M)" aria-label="Добавить метку">
-                <i data-icon="pin"></i>
-              </button>
-              <button data-tool="enemy" title="Отметить противника (E)" aria-label="Отметить противника">
-                <i data-icon="tank"></i>
-              </button>
-              <button data-tool="self" title="Указать свою позицию (S)" aria-label="Указать свою позицию">
-                <i data-icon="arrow"></i>
-              </button>
-              <button data-action="grid" title="Перейти к сектору (G)" aria-label="Перейти к сектору">
-                <i data-icon="grid"></i>
-              </button>
             </div>
             <div id="layerMenu" class="glass" hidden></div>
           </div>
+          <div id="objectivesBar" aria-label="Точки миссии" hidden></div>
           <div class="north" title="Север вверху" aria-hidden="true">
             С
             <svg width="48" height="48" viewBox="0 0 48 48">
@@ -124,7 +109,6 @@
           <div id="selfInfo" class="glass"></div>
           <div id="instruments" class="glass" hidden></div>
           <div id="compactTarget" class="compass-card glass" hidden></div>
-          <div id="cursor" class="glass" hidden></div>
           <div id="waiting" hidden></div>
           <div id="hint" class="glass" hidden></div>
           <div id="toast" role="status" hidden></div>
@@ -132,9 +116,9 @@
         <aside>
           <section class="selection">
             <div class="section-title">
-              <h2><i data-icon="target"></i>Выбранная цель</h2>
-              <button data-action="clear" title="Снять выбор (Esc)" aria-label="Снять выбор">
-                <i data-icon="close"></i>
+              <h2><i data-icon="target"></i><span id="targetTitle">Автовыбор</span></h2>
+              <button id="returnAuto" data-action="auto" title="Ближайший противник (Esc)" hidden>
+                <i data-icon="target"></i>Авто
               </button>
             </div>
             <div id="selected"></div>
@@ -148,9 +132,8 @@
             </div>
             <div id="tabs">
               <button data-group="enemy">Противники</button><button data-group="ally">Союзники</button
-              ><button data-group="other">Метки</button>
+              ><button data-group="other">Объекты</button>
             </div>
-            <div id="quick"></div>
             <div id="list"></div>
           </section>
           <div id="bottom"></div>

@@ -7,5 +7,6 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node.exe server.mjs --open
+echo WarLogic: local game data + visible War Thunder minimap when needed.
+node.exe server.mjs --open --minimap
 if errorlevel 1 pause

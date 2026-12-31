@@ -6,6 +6,9 @@ Thumbs.db
 *.log
 *.zip
 *.exe
+!native/WarLogicCapture.exe
+*.obj
+*.pdb
 *.local
 *.har
 *.trace

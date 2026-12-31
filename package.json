@@ -1,13 +1,13 @@
 {
   "name": "warlogic",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Локальная карта танкового боя War Thunder",
+  "description": "Автоматическая локальная карта танковых и воздушных боёв War Thunder",
   "type": "module",
   "license": "MIT",
   "engines": { "node": ">=22" },
   "scripts": {
-    "start": "node server.mjs --open",
+    "start": "node server.mjs --open --minimap",
     "serve": "node server.mjs",
     "test": "node --test"
   }

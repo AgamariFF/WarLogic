@@ -11,13 +11,18 @@ function save(key, value) {
     localStorage.setItem('wl.' + key, JSON.stringify(value))
   } catch {}
 }
+export let minimap = read('minimap') !== false
+export function setMinimap(enabled) {
+  minimap = !!enabled
+  save('minimap', minimap)
+}
 const schema = {
   map: [
     [
       'Основные отметки',
       ['own', 'Моя позиция'],
       ['beam', 'Направление движения'],
-      ['trail', 'Мой маршрут'],
+      ['trail', 'След движения'],
       ['enemy', 'Противники'],
       ['ally', 'Союзники'],
       ['other', 'Точки и ориентиры'],
@@ -26,7 +31,9 @@ const schema = {
       'Измерения',
       ['line', 'Линия до цели'],
       ['range', 'Расстояние на линии'],
-      ['cursor', 'Замер под курсором'],
+      ['cursor', 'Расстояние под курсором', 'От вашей позиции до места наведения на карте'],
+      ['objectives', 'Точки захвата в верхней полосе'],
+      ['objectiveBases', 'Базы в верхней полосе', 'Не влияет на карту и список объектов'],
       ['rings', 'Кольца дальности'],
       ['grid', 'Координатная сетка'],
       ['scale', 'Масштаб в метрах'],
@@ -53,8 +60,7 @@ const schema = {
     [
       'Интерфейс',
       ['contacts', 'Список объектов'],
-      ['quick', 'Ближайший и переключение целей'],
-      ['tools', 'Панель инструментов'],
+      ['tools', 'Меню слоёв'],
       ['zoom', 'Кнопки масштаба и слежения'],
       ['compactReadout', 'Сводка при скрытой панели'],
       ['footer', 'Строка состояния'],
@@ -124,6 +130,7 @@ export function defaults(id) {
   for (const key of ['rings', 'left', 'dense', 'large', 'swap', 'trip', 'peak', 'timer', 'gauges', 'auto'])
     values[key] = false
   for (const [key] of instruments) values[key] = ['ias', 'altitude', 'climb', 'fuelPct'].includes(key)
+  values.objectiveBases = id === 'air'
   if (id === 'air') Object.assign(values, { gauges: true, auto: true })
   return values
 }
@@ -216,7 +223,10 @@ export function settingsPanel(tab) {
         .join('') +
       body
   }
-  return `<div class="profileNote">Профиль «${profiles[profile]}» · Автосохранение</div>
+  return `<label class="check capture-setting">
+    <span>Считывать мини-карту игры<small>Только видимые отметки окна War Thunder, локально. При пустом ответе 8111</small><small id="scanStatus"></small></span>
+    <input type="checkbox" data-global="minimap" ${minimap ? 'checked' : ''}>
+    </label><div class="profileNote">Профиль «${profiles[profile]}» · Автосохранение</div>
     <div class="segmented">${nav}</div>
     <div class="configBody">${body}</div>
     <div class="presets"><button data-preset="focus">Минимум</button><button data-preset="full">Подробно</button><button data-preset="default">Сбросить</button></div>`

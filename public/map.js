@@ -1,7 +1,7 @@
 import { clamp, distance, heading, onMap, rowName, sector, lengthText } from './logic.js'
 import { tank } from './icons.js'
 const tankPath = new Path2D(tank)
-const C = { enemy: '#ff6469', ally: '#61adff', other: '#d3dce5', player: '#52f1c7', pin: '#ffd179' }
+const C = { enemy: '#ff6469', ally: '#61adff', other: '#d3dce5', player: '#52f1c7' }
 const rad = Math.PI / 180
 function line(ctx, x, y, u, v) {
   ctx.beginPath()
@@ -22,9 +22,10 @@ function disk(ctx, x, y, r, fill, edge, width = 1) {
     ctx.stroke()
   }
 }
-function chip(ctx, x, y, text, color = '#fff') {
+function chip(ctx, x, y, text, color = '#ffffff', viewportWidth) {
   ctx.font = '800 14px Manrope, sans-serif'
   const w = Math.ceil(ctx.measureText(text).width) + 22
+  if (viewportWidth) x = clamp(x, w / 2 + 5, viewportWidth - w / 2 - 5)
   ctx.fillStyle = '#0b161df2'
   ctx.strokeStyle = color + '99'
   ctx.lineWidth = 1.2
@@ -36,7 +37,7 @@ function chip(ctx, x, y, text, color = '#fff') {
   ctx.fillText(text, x, y + 0.5)
 }
 function marker(ctx, p, x, y, selected, scale) {
-  const color = C[p.kind === 'pin' ? 'pin' : p.side || p.group] || C.other
+  const color = C[p.side || p.group] || C.other
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
@@ -64,13 +65,6 @@ function marker(ctx, p, x, y, selected, scale) {
     ctx.fillStyle = color
     ctx.font = '800 17px Manrope, sans-serif'
     ctx.fillText(p.label, 0, 0, 27)
-  } else if (p.kind === 'pin') {
-    ctx.fillStyle = p.group === 'enemy' ? C.enemy : C.pin
-    ctx.strokeStyle = p.group === 'enemy' ? '#611b2b' : '#4a3825'
-    const pin = new Path2D('M0 5C-3 0-13 -6-13 -15a13 13 0 0 1 26 0C13 -6 3 0 0 5Z')
-    ctx.fill(pin)
-    ctx.stroke(pin)
-    disk(ctx, 0, -15, 4.7, '#342c20')
   } else {
     if (p.group === 'enemy') {
       ctx.save()
@@ -106,7 +100,6 @@ function marker(ctx, p, x, y, selected, scale) {
     ctx.strokeStyle = '#fff'
     ctx.lineWidth = 2.5
     ctx.lineCap = 'round'
-    if (p.kind === 'pin') ctx.translate(0, -12)
     if (p.kind === 'zone') ctx.scale(1.25, 1.25)
     for (let i = 0; i < 4; i++) {
       ctx.beginPath()
@@ -135,6 +128,7 @@ export class BattleMap {
     this.cx = 0.5
     this.cy = 0.5
     this.zoom = 1
+    this.initial = true
     this.follow = false
     this.hover = null
     this.drag = null
@@ -181,6 +175,22 @@ export class BattleMap {
     const contain = Math.min(this.w / d.w, this.h / d.h)
     this.base = Math.min(Math.max(this.w / d.w, this.h / d.h), contain * 1.65)
     this.min = contain / this.base
+    // Until the first interaction, keep the full play area in view as the window changes size.
+    if (this.initial && !this.model.demo) {
+      const area = d.grid
+      const inside =
+        area &&
+        (!me ||
+          (me.x >= area.left &&
+            me.x <= area.left + area.width &&
+            me.y >= area.top &&
+            me.y <= area.top + area.height))
+      this.cx = inside ? area.left + area.width / 2 : 0.5
+      this.cy = inside ? area.top + area.height / 2 : 0.5
+      this.zoom = inside
+        ? (Math.min(this.w / (d.w * area.width), this.h / (d.h * area.height)) * 0.9) / this.base
+        : this.min
+    }
     this.zoom = clamp(this.zoom, this.min, 12)
     this.unit = this.base * this.zoom
     this.mw = d.w * this.unit
@@ -205,6 +215,7 @@ export class BattleMap {
   }
   scale(by, pt = { x: this.w / 2, y: this.h / 2 }) {
     if (!this.model?.d) return
+    this.initial = false
     const before = this.point(pt)
     this.zoom *= by
     this.geometry()
@@ -215,11 +226,13 @@ export class BattleMap {
   }
   fit() {
     this.reset()
+    this.initial = false
     this.zoom = this.min || 1
     this.draw()
   }
   locate(p, follow = false) {
     if (!p) return
+    this.initial = false
     this.follow = follow
     this.cx = p.x
     this.cy = p.y
@@ -232,7 +245,7 @@ export class BattleMap {
       nearest = 22 * this.markSize
     for (const p of list) {
       const q = this.pos(p),
-        v = Math.hypot(pt.x - q.x, pt.y - q.y + (p.kind === 'pin' ? 10 : 0))
+        v = Math.hypot(pt.x - q.x, pt.y - q.y)
       if (v <= nearest) {
         nearest = v
         best = p
@@ -281,6 +294,7 @@ export class BattleMap {
           dy = p.y - this.drag.p.y
         if (Math.hypot(dx, dy) > 4) this.drag.moved = true
         if (this.drag.moved) {
+          this.initial = false
           this.follow = false
           this.hover = null
           c.style.cursor = 'grabbing'
@@ -289,8 +303,8 @@ export class BattleMap {
           this.draw()
         }
       } else {
-        this.hover = p
-        c.style.cursor = this.model.tool ? 'crosshair' : this.hit(p) ? 'pointer' : 'grab'
+        this.hover = e.pointerType === 'touch' ? null : p
+        c.style.cursor = this.hit(p) && this.model.me ? 'pointer' : 'grab'
         this.draw()
       }
     })
@@ -299,9 +313,13 @@ export class BattleMap {
       if (e.type === 'pointerup' && this.drag && !this.drag.moved && this.model?.d) {
         const raw = local(e),
           pt = this.point(raw)
-        if (onMap(pt)) this.action('click', { pt, p: this.hit(raw), shift: e.shiftKey })
+        const p = this.hit(raw)
+        if (p && onMap(pt) && this.model.me) this.action('click', { p })
       }
-      this.drag = null
+      this.drag =
+        pointers.size === 1
+          ? { p: pointers.values().next().value, cx: this.cx, cy: this.cy, moved: true }
+          : null
       this.hover = null
       c.style.cursor = ''
       this.draw()
@@ -324,28 +342,33 @@ export class BattleMap {
     ctx.fillStyle = '#f0f6f7dd'
     ctx.strokeStyle = '#e6edec44'
     ctx.lineWidth = 1
-    const stepX = d.gx * this.mw,
-      stepY = d.gy * this.mh
+    const area = d.grid ?? { left: 0, top: 0, width: 1, height: 1 }
+    const left = this.left + area.left * this.mw
+    const top = this.top + area.top * this.mh
+    const width = area.width * this.mw,
+      height = area.height * this.mh
+    ctx.beginPath()
+    ctx.rect(left, top, width, height)
+    ctx.clip()
     for (const horizontal of [false, true]) {
-      const step = horizontal ? stepY : stepX
-      const origin = horizontal ? this.top : this.left
-      const limit = horizontal ? this.h : this.w
-      const count = Math.ceil(1 / (horizontal ? d.gy : d.gx))
+      const step = horizontal ? d.gy * this.mh : d.gx * this.mw
+      const start = horizontal ? top : left
+      const size = horizontal ? height : width
+      const count = Math.max(1, Math.ceil(size / step - 1e-9))
       for (let i = 0; i <= count; i++) {
-        const k = Math.round(origin + i * step) + 0.5
-        if (k < -step || k > limit) continue
+        const offset = Math.min(i * step, size)
+        const k = Math.round(start + offset) + 0.5
         if (step >= 20) {
-          if (horizontal) line(ctx, 0, k, this.w, k)
-          else line(ctx, k, 0, k, this.h)
+          if (horizontal) line(ctx, left, k, left + width, k)
+          else line(ctx, k, top, k, top + height)
         }
         if (i === count || step < 34) continue
+        const center = k + Math.min(step, size - offset) / 2
         ctx.save()
         ctx.shadowBlur = 4
         ctx.shadowColor = '#000'
-        const remaining = (horizontal ? this.mh : this.mw) - i * step
-        const center = k + Math.min(step, remaining) / 2
-        if (horizontal) ctx.fillText(rowName(i), Math.max(0, this.left) + 14, center)
-        else ctx.fillText(i + 1, center, Math.max(0, this.top) + 13)
+        if (horizontal) ctx.fillText(rowName(i), Math.max(0, left) + 14, center)
+        else ctx.fillText(i + 1, center, Math.max(0, top) + 13)
         ctx.restore()
       }
     }
@@ -353,9 +376,7 @@ export class BattleMap {
   }
   draw() {
     if (!this.model || !this.w || !this.h) return
-    const { d, me, target, settings: s, visible, trail, ruler, tool } = this.model
-    const cursor = document.getElementById('cursor')
-    cursor.hidden = true
+    const { d, me, target, settings: s, visible, trail, estimated } = this.model
     const ctx = this.ctx
     ctx.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
     ctx.textBaseline = 'middle'
@@ -455,39 +476,29 @@ export class BattleMap {
       let x = (u.x + v.x) / 2,
         y = (u.y + v.y) / 2
       if (Math.hypot(u.x - v.x, u.y - v.y) < 160) y = Math.min(u.y, v.y) - 43
-      chip(ctx, x, y, lengthText(m, s.auto), color)
+      chip(ctx, x, y, (estimated ? '≈ ' : '') + lengthText(m, s.auto), color)
     }
     if (a && b && s.range) label(a, b, distance(me, target, d), s.accent)
-    if (ruler.length) {
-      const points = ruler.map((p) => this.pos(p))
-      if (this.hover && onMap(this.point(this.hover))) points.push(this.hover)
-      for (let i = 1; i < points.length; i++) {
-        const u = points[i - 1],
-          v = points[i]
-        link(u, v, C.pin)
-        if (i === points.length - 1 && Math.hypot(u.x - v.x, u.y - v.y) > 36)
-          label(u, v, distance(this.point(u), this.point(v), d), C.pin)
-      }
-      for (const pt of points) disk(ctx, pt.x, pt.y, 5, C.pin, '#463821', 2)
-    }
-    if (this.hover && !tool && !this.drag && onMap(this.point(this.hover))) {
-      const p = this.hit(this.hover)
-      if (p)
-        chip(
-          ctx,
-          clamp(this.hover.x, 85, this.w - 85),
-          Math.max(19, this.hover.y - 45),
-          p.name + '  ·  ' + sector(p, d),
-        )
-      if (me && s.cursor && !p) {
-        cursor.hidden = false
-        const pt = this.point(this.hover)
-        cursor.textContent = sector(pt, d) + '   ·   ' + lengthText(distance(me, pt, d), s.auto)
-        cursor.style.left = clamp(this.hover.x + 18, 5, this.w - 138) + 'px'
-        cursor.style.top = (this.hover.y > 64 ? this.hover.y - 41 : this.hover.y + 13) + 'px'
-      }
-    }
     ctx.restore()
+    if (this.hover && !this.drag && onMap(this.point(this.hover))) {
+      const p = this.hit(this.hover)
+      if (p || (me && s.cursor)) {
+        const point = this.point(this.hover)
+        const where = sector(p || point, d)
+        const label = p ? p.name : where === '—' ? '' : where
+        const detail =
+          me && s.cursor
+            ? (p ? 'До курсора ' : '') +
+              (estimated ? '≈ ' : '') +
+              lengthText(distance(me, point, d), s.auto)
+            : where === '—'
+              ? ''
+              : where
+        const text = [label, detail].filter(Boolean).join('  ·  ')
+        const y = this.hover.y < 60 ? this.hover.y + 38 : this.hover.y - 38
+        chip(ctx, this.hover.x, y, text, p ? '#ffffff' : s.accent, this.w)
+      }
+    }
     const meters = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000]
       .filter((n) => n * this.unit <= Math.min(116, this.w / 4))
       .at(-1)

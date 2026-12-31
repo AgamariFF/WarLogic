@@ -97,6 +97,61 @@ test('Sectors include the outer edge, partial cells and multi-letter row names',
   }
 })
 
+test('Ground sectors start at the world grid origin, air sectors use the whole map', () => {
+  const ground = { ...info, grid_zero: [-200, 250], grid_size: [1500, 1000] }
+  const d = dimensions(ground)
+  assert.deepEqual(d, { ...rect, grid: { left: 0.2, top: 0.25, width: 0.5, height: 0.5 } })
+  assert.deepEqual(dimensions(ground, false), rect)
+  assert.equal(sector(pos(0.2, 0.25), d), 'A1')
+  assert.equal(sector(pos(0.3, 0.375), d), 'B2')
+  assert.equal(sector(pos(0.7, 0.75), d), 'D5')
+  assert.equal(sector(pos(0.2, 0.25), dimensions(ground, false)), 'C3')
+  for (const p of [pos(0.199, 0.4), pos(0.3, 0.249), pos(0.701, 0.4), pos(0.3, 0.751)]) {
+    assert.equal(sector(p, d), '—')
+  }
+  close(distance(pos(0.2, 0.25), pos(0.3, 0.45), d), 500)
+})
+
+test('A partial ground cell is included up to the exact right and bottom edges', () => {
+  const d = dimensions({
+    valid: true,
+    map_min: [0, 0],
+    map_max: [4096, 4096],
+    grid_zero: [1519.449951171875, 2497.25],
+    grid_size: [1600, 1600],
+    grid_steps: [225, 225],
+  })
+  const x = 1519.449951171875 / 4096,
+    y = (4096 - 2497.25) / 4096
+  const p = (m) => pos(x + m / 4096, y + m / 4096)
+  assert.equal(sector(p(0), d), 'A1')
+  assert.equal(sector(p(1574), d), 'G7')
+  assert.equal(sector(p(1575), d), 'H8')
+  assert.equal(sector(p(1600), d), 'H8')
+  assert.equal(sector(p(1601), d), '—')
+})
+
+test('Invalid and full-size grid rectangles do not override the full map', () => {
+  const ground = { ...info, grid_zero: [-800, 750], grid_size: [3000, 2000] }
+  for (const patch of [
+    {},
+    { grid_zero: [NaN, 0] },
+    { grid_zero: undefined },
+    { grid_size: [500] },
+    { grid_zero: [-801, 750] },
+    { grid_zero: [-800, 751] },
+    { grid_zero: [-799, 750] },
+    { grid_size: [3001, 2000] },
+    { grid_size: [1000, -1] },
+    { grid_size: [0, 1] },
+  ]) {
+    assert.deepEqual(dimensions({ ...ground, ...patch }), rect)
+  }
+  const band = dimensions({ ...ground, grid_size: [3000, 500] })
+  assert.deepEqual(band.grid, { left: 0, top: 0, width: 1, height: 0.25 })
+  assert.equal(sector(pos(1, 0.25), band), 'B10')
+})
+
 test('Unlabelled zones use their position among all objectives, including labelled ones', () => {
   const zone = (x, label) => ({ x, y: 0.3, type: 'capture_zone', label })
   const markers = new Tracks().update([zone(0.1, 'A'), tank(0.25), zone(0.4), zone(0.6, 'C')], 0, square)

@@ -1,7 +1,7 @@
 // All geometry is in the game's normalised map plane. North is the top edge.
 export const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n))
 const pair = (v) => Array.isArray(v) && Number.isFinite(v[0]) && Number.isFinite(v[1])
-export function dimensions(info) {
+export function dimensions(info, ground = true) {
   if (!info?.valid || !pair(info.map_min) || !pair(info.map_max)) return null
   const w = info.map_max[0] - info.map_min[0],
     h = info.map_max[1] - info.map_min[1]
@@ -10,7 +10,27 @@ export function dimensions(info) {
     pair(info.grid_steps) && info.grid_steps[0] >= w / 300 && info.grid_steps[1] >= h / 300
       ? info.grid_steps
       : null
-  return { w, h, gx: step ? step[0] / w : null, gy: step ? step[1] / h : null }
+  const d = { w, h, gx: step ? step[0] / w : null, gy: step ? step[1] / h : null }
+  // The ground grid may cover only a small rectangle of the full map.
+  // Its world Y axis points north, unlike the image's downward Y axis.
+  if (ground && pair(info.grid_zero) && pair(info.grid_size)) {
+    const left = (info.grid_zero[0] - info.map_min[0]) / w
+    const top = (info.map_max[1] - info.grid_zero[1]) / h
+    const width = info.grid_size[0] / w
+    const height = info.grid_size[1] / h
+    if (
+      width > 0 &&
+      height > 0 &&
+      (width < 1 || height < 1) &&
+      left >= 0 &&
+      top >= 0 &&
+      left + width <= 1 &&
+      top + height <= 1
+    ) {
+      d.grid = { left, top, width, height }
+    }
+  }
+  return d
 }
 export const point = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)
 export const onMap = (p) => point(p) && Math.min(p.x, p.y) >= 0 && Math.max(p.x, p.y) <= 1
@@ -40,10 +60,14 @@ export function rowName(i) {
   return label
 }
 export function sector(p, d) {
-  if (!d?.gx || !onMap(p)) return '—'
-  const idx = (v, step) =>
-    Math.min(Math.max(0, Math.ceil(1 / step - 1e-9) - 1), Math.floor(v / step + 1e-9))
-  return rowName(idx(p.y, d.gy)) + (idx(p.x, d.gx) + 1)
+  if (!d?.gx || !d.gy || !onMap(p)) return '—'
+  const { left = 0, top = 0, width = 1, height = 1 } = d.grid ?? {}
+  const x = p.x - left,
+    y = p.y - top
+  if (x < 0 || y < 0 || x > width + Number.EPSILON || y > height + Number.EPSILON) return '—'
+  const idx = (v, step, size) =>
+    Math.min(Math.max(0, Math.ceil(size / step - 1e-9) - 1), Math.floor(v / step + 1e-9))
+  return rowName(idx(y, d.gy, height)) + (idx(x, d.gx, width) + 1)
 }
 export function lengthText(m, auto = false) {
   if (!Number.isFinite(m)) return '—'

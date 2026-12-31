@@ -7,7 +7,7 @@ export function fill(el, html) {
   el.innerHTML = html
   el._html = html
   if (active) {
-    const key = ['pick', 'action', 'tool'].find((k) => active[k])
+    const key = ['pick', 'action'].find((k) => active[k])
     if (key) el.querySelector(`[data-${key}="${CSS.escape(active[key])}"]`)?.focus({ preventScroll: true })
   }
 }
@@ -19,12 +19,11 @@ export function metric(title, text, symbol = '') {
 }
 const labels = { enemy: 'Противник', ally: 'Союзник', other: 'Объект' }
 export function badge(p) {
-  const type = p.kind === 'pin' && p.group !== 'enemy' ? 'pin' : p.group
+  const type = p.group
   const symbol = p.kind === 'zone' ? 'flag' : p.kind === 'base' ? 'pin' : p.kind
   return `<span class="badge ${type}">${icon(symbol, 22)}</span>`
 }
-function spark(samples, manual) {
-  if (manual) return `<span class="static">${icon('pin', 16)}Ручной замер</span>`
+function spark(samples) {
   if (samples.length < 4) return ''
   const values = samples.map((p) => p.m)
   const min = Math.min(...values),
@@ -44,25 +43,21 @@ function spark(samples, manual) {
       <polyline stroke="currentColor" stroke-width="2.1" fill="none" points="${points}"/>
     </svg>${caption}</div>`
 }
-export function inspector({ me, target: p, d, settings: s, air }, samples) {
-  if (!d) return '<div class="empty">Выбор цели станет доступен после загрузки карты.</div>'
-  if (!p) {
-    const manual = !me || me.manual
-    return `<div class="intro">${icon(me ? 'target' : 'arrow', 29)}
-      <h3>${!me ? 'Где вы на карте?' : 'Укажите цель'}</h3>
-      <p>${
-        !me
-          ? 'Игра не передаёт вашу позицию. Нажмите на своё место на карте, затем на цель.'
-          : 'Выберите объект из списка или нажмите на любое место на карте.'
-      }</p>
-      ${button(me ? 'mark' : 'position', me ? 'Выбрать точку' : 'Указать свою позицию', me ? 'pin' : 'arrow', 'primary')}
-      ${manual && me ? button('position', 'Переместить себя', 'center', 'quiet') : ''}</div>`
+export function inspector({ me, target: p, d, settings: s, air, estimated }, samples) {
+  if (!d) return '<div class="empty">Автовыбор включится с появлением карты.</div>'
+  if (!p || !me) {
+    const title = !me ? 'Ожидание позиции' : !s.enemy ? 'Слой противников скрыт' : 'Нет видимых противников'
+    const message = !me
+      ? 'Когда появятся координаты вашей техники, расстояния обновятся автоматически.'
+      : !s.enemy
+        ? 'Автовыбор приостановлен. Включите слой противников в настройках.'
+        : 'Ближайшая цель появится здесь, как только на карте появится подходящая отметка.'
+    return `<div class="intro">${icon(me ? 'target' : 'live', 29)}<h3>${title}</h3><p>${message}</p></div>`
   }
   const m = distance(me, p, d),
     formatted = lengthText(m, s.auto).split(' ')
-  const who =
-    p.kind === 'pin' ? (p.group === 'enemy' ? 'Противник вручную' : 'Своя метка') : labels[p.group]
-  const fixed = ['pin', 'zone', 'base'].includes(p.kind)
+  const who = labels[p.group]
+  const fixed = ['zone', 'base'].includes(p.kind)
   const eta = s.eta && fixed && me?.speed >= 2 ? Math.round((m * 3.6) / me.speed) : null
   const details =
     (s.azimuth ? metric('Азимут', azimuth(bearing(me, p, d)), 'compass') : '') +
@@ -78,12 +73,11 @@ export function inspector({ me, target: p, d, settings: s, air }, samples) {
     </div>
     ${
       s.targetRange || s.graph
-        ? `<div class="measurement">${s.targetRange ? `<div><span>${air ? 'По карте' : 'Расстояние'}</span><strong>${formatted[0]} <small>${formatted[1] || ''}</small></strong></div>` : ''}
-    ${s.graph ? spark(samples, me?.manual) : ''}</div>`
+        ? `<div class="measurement">${s.targetRange ? `<div><span>${air ? 'По карте' : 'Расстояние'}</span><strong>${estimated ? '≈ ' : ''}${formatted[0]} <small>${formatted[1] || ''}</small></strong></div>` : ''}
+    ${s.graph ? spark(samples) : ''}</div>`
         : ''
     }
-    ${!me ? button('position', 'Указать свою позицию', 'arrow', 'primary') : details ? `<div class="metrics">${details}</div>` : ''}
-    ${p.kind === 'pin' ? `<div class="pin-edit">${button('rename', 'Изменить') + button('move', 'Перенести') + button('delete', 'Удалить')}</div>` : ''}`
+    ${details ? `<div class="metrics">${details}</div>` : ''}`
 }
 const status = { completed: 'Готово', failed: 'Не выполнено', in_progress: 'В процессе' }
 const formatTime = (t) =>
@@ -146,13 +140,24 @@ export function showFeed(data, demo, enabled, filter, baseline) {
 }
 export function telemetry(data, model, live) {
   const { d, me, demo } = model
-  $('dataMode').textContent = demo ? 'Демо-режим' : live?.online ? 'localhost:8111' : 'Нет связи'
+  $('dataMode').textContent = demo
+    ? 'Демо-режим'
+    : model.estimated
+      ? 'Мини-карта · оценка'
+      : live?.minimapStatus === 'waiting'
+        ? 'Чтение мини-карты'
+        : live?.online
+          ? 'localhost:8111'
+          : 'Нет связи'
   fill(
     $('summary'),
     metric('Размер карты', d ? Math.round(d.w) + ' × ' + Math.round(d.h) + ' м' : '—') +
       metric('Шаг сетки', d?.gx ? Math.round(d.w * d.gx) + ' × ' + Math.round(d.h * d.gy) + ' м' : '—') +
-      metric('Объекты 8111', data?.objects?.length ?? 'Нет данных') +
-      metric('Позиция', !me ? 'Нет данных' : me.manual ? 'Вручную' : 'Из карты'),
+      metric(
+        model.estimated ? 'Объекты мини-карты' : demo ? 'Объекты демо' : 'Объекты 8111',
+        data?.objects?.length ?? 'Нет данных',
+      ) +
+      metric('Позиция', !me ? 'Нет данных' : model.estimated ? 'Мини-карта · оценка' : 'Из карты'),
   )
   const query = $('param').value.toLowerCase().trim()
   const metrics = (model.readings || []).filter(
@@ -162,7 +167,7 @@ export function telemetry(data, model, live) {
   fill($('flightStats'), metrics.map((row) => metric(esc(row.label), esc(row.value))).join(''))
   const channels = [
     ['info', 'Карта', 'map_info.json'],
-    ['objects', 'Объекты', 'map_obj.json'],
+    ['objects', 'Объекты', model.estimated ? 'мини-карта · оценка' : 'map_obj.json'],
     ['state', 'Состояние', 'state'],
     ['indicators', 'Приборы', 'indicators'],
     ['mission', 'Миссия', 'mission.json'],

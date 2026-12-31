@@ -3,6 +3,8 @@ import { readFile, realpath } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
+import { GameView, markerSource } from './capture.mjs'
+import { existsSync } from 'node:fs'
 
 const HOST = '127.0.0.1'
 const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url))
@@ -193,9 +195,10 @@ async function staticFile(path) {
   }
 }
 
-export function createWarLogicServer({ read = readGame, clock = Date.now } = {}) {
+export function createWarLogicServer({ read = readGame, clock = Date.now, view = null } = {}) {
   const game = telemetry(read, clock)
-  return createServer(async (req, res) => {
+  const augment = markerSource(view)
+  const service = createServer(async (req, res) => {
     const send = (status, type = 'text/plain', bytes = '') => {
       res.writeHead(status, {
         'Content-Type': type,
@@ -226,8 +229,15 @@ export function createWarLogicServer({ read = readGame, clock = Date.now } = {})
     try {
       if (path === '/api/health') return json({ app: 'WarLogic' })
       if (path === '/api/snapshot') {
-        if (query && !/^feed=[01]$/.test(query)) return send(400)
-        return json(await game.snapshot(query === 'feed=1'))
+        const options = new URLSearchParams(query)
+        const seen = new Set()
+        for (const [key, value] of options) {
+          if (seen.has(key) || !['feed', 'minimap'].includes(key) || !['0', '1'].includes(value))
+            return send(400)
+          seen.add(key)
+        }
+        const snapshot = await game.snapshot(options.get('feed') === '1')
+        return json(await augment(snapshot, options.get('minimap') !== '0'))
       }
       if (path === '/api/map') {
         if (!/^gen=(-1|\d{1,15})$/.test(query)) return send(400)
@@ -240,6 +250,8 @@ export function createWarLogicServer({ read = readGame, clock = Date.now } = {})
       return send(500)
     }
   })
+  service.once('close', () => view?.stop())
+  return service
 }
 
 function openBrowser(url) {
@@ -258,7 +270,14 @@ async function start() {
     throw new Error('Выберите PORT от 1 до 65535, кроме игрового порта 8111.')
   }
   const url = 'http://' + HOST + ':' + port + '/'
-  const server = createWarLogicServer()
+  const allowCapture = process.platform === 'win32' && process.argv.includes('--minimap')
+  const view =
+    allowCapture && existsSync(new URL('./native/WarLogicCapture.exe', import.meta.url))
+      ? new GameView()
+      : null
+  const server = createWarLogicServer({ view })
+  if (view) console.log('При отсутствии координат включено локальное чтение мини-карты окна War Thunder.')
+  else if (allowCapture) console.log('Модуль мини-карты не собран. Используется только localhost:8111.')
   try {
     await new Promise((accept, reject) => {
       server.once('error', reject)
