@@ -389,6 +389,84 @@ export class BattleMap {
     }
     ctx.restore()
   }
+  runways(ctx, fields) {
+    const { me, visible } = this.model
+    const placed = []
+    for (const field of fields) {
+      if (!field || ![field.sx, field.sy, field.ex, field.ey].every(Number.isFinite)) continue
+      const start = this.pos({ x: field.sx, y: field.sy })
+      const end = this.pos({ x: field.ex, y: field.ey })
+      const dx = end.x - start.x,
+        dy = end.y - start.y
+      const length = Math.hypot(dx, dy)
+      if (
+        !length ||
+        Math.max(start.x, end.x) < -10 ||
+        Math.min(start.x, end.x) > this.w + 10 ||
+        Math.max(start.y, end.y) < -10 ||
+        Math.min(start.y, end.y) > this.h + 10
+      )
+        continue
+      const x = (start.x + end.x) / 2,
+        y = (start.y + end.y) / 2
+      // At overview scale a short strip becomes an oriented symbol. Keep
+      // the nearest one in clusters, preserving the order from telemetry.
+      if (length < 28 && placed.some((p) => Math.hypot(p.x - x, p.y - y) < 25)) continue
+      const nearest = me && field === fields[0]
+      const color = nearest ? C.player : '#a7cef4'
+      const half = Math.max(length / 2, nearest ? 10 : 7)
+      const width = clamp(length * 0.08, nearest ? 8 : 6, nearest ? 13 : 10)
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(Math.atan2(dy, dx))
+      ctx.fillStyle = '#0c1b25ed'
+      ctx.strokeStyle = color
+      ctx.lineWidth = nearest ? 1.7 : 1.15
+      ctx.beginPath()
+      ctx.roundRect(-half, -width / 2, half * 2, width, 1.5)
+      ctx.fill()
+      ctx.stroke()
+      ctx.lineWidth = 1.2
+      if (length > 34) {
+        for (const edge of [-half + 3, half - 3]) line(ctx, edge, 2 - width / 2, edge, width / 2 - 2)
+      }
+      ctx.setLineDash(length > 34 ? [5, 4] : [3, 2])
+      const inset = length > 34 ? 6 : 2
+      line(ctx, -half + inset, 0, half - inset, 0)
+      ctx.restore()
+      placed.push({ x, y, dx, dy, nearest })
+      if (placed.length >= 24) break
+    }
+    const main = placed[0]
+    if (!main?.nearest) return
+    const length = Math.hypot(main.dx, main.dy)
+    const nx = -main.dy / length,
+      ny = main.dx / length
+    const offset = 11 + 19 * Math.abs(nx) + 9 * Math.abs(ny)
+    const occupied = [...placed, this.pos(me), ...visible.map((p) => this.pos(p))]
+    for (const side of [1, -1]) {
+      const x = main.x + nx * offset * side
+      const y = main.y + ny * offset * side
+      if (
+        x < Math.max(0, this.left) + 21 ||
+        x > Math.min(this.w, this.left + this.mw) - 21 ||
+        y < Math.max(0, this.top) + 11 ||
+        y > Math.min(this.h, this.top + this.mh) - 11 ||
+        occupied.some((p) => p !== main && Math.abs(p.x - x) < 38 && Math.abs(p.y - y) < 29)
+      )
+        continue
+      ctx.save()
+      ctx.fillStyle = '#0b161de6'
+      ctx.beginPath()
+      ctx.roundRect(x - 19, y - 9, 38, 18, 5)
+      ctx.fill()
+      ctx.fillStyle = C.player
+      ctx.font = '800 11px Manrope, sans-serif'
+      ctx.fillText('ВПП', x, y)
+      ctx.restore()
+      break
+    }
+  }
   draw() {
     if (!this.model || !this.w || !this.h) return
     const { d, me, target, settings: s, visible, trail, estimated } = this.model
@@ -423,6 +501,33 @@ export class BattleMap {
     ctx.fillStyle = edge
     ctx.fillRect(0, 0, this.w, this.h)
     if (s.grid) this.grid(ctx, d)
+    if (this.model.runways?.length) this.runways(ctx, this.model.runways)
+    if (this.model.air && s.airLabels) {
+      const previous = []
+      for (const p of visible) {
+        if (!p.gameLabel || previous.length >= 8) continue
+        const q = this.pos(p)
+        if (
+          q.x < 0 ||
+          q.y < 38 ||
+          q.x > this.w ||
+          q.y > this.h ||
+          previous.some((t) => Math.abs(t.x - q.x) < 154 && Math.abs(t.y - q.y) < 38)
+        )
+          continue
+        previous.push(q)
+        ctx.save()
+        chip(
+          ctx,
+          q.x,
+          q.y - 30,
+          p.gameLabel.length > 17 ? p.gameLabel.slice(0, 16) + '…' : p.gameLabel,
+          '#d7e6f7',
+          this.w,
+        )
+        ctx.restore()
+      }
+    }
     const a = me && this.pos(me),
       b = target && this.pos(target)
     if (a) {
@@ -439,7 +544,9 @@ export class BattleMap {
       if (s.rings) {
         ctx.save()
         ctx.setLineDash([6, 6])
-        for (const n of [250, 500, 1000, 1500, 2000]) {
+        for (const n of this.model.air
+          ? [1000, 2000, 5000, 10000, 20000, 50000, 100000]
+          : [250, 500, 1000, 1500, 2000]) {
           const r = n * this.unit
           if (r < 42 || r > Math.hypot(this.w, this.h) * 1.5) continue
           disk(ctx, a.x, a.y, r, null, '#eafffda6', 1)
@@ -447,7 +554,7 @@ export class BattleMap {
           ctx.fillStyle = '#e4fffc'
           ctx.shadowColor = '#000'
           ctx.shadowBlur = 3
-          ctx.fillText(n + ' м', a.x, a.y - r - 9)
+          ctx.fillText(this.model.air ? lengthText(n, s.auto) : n + ' м', a.x, a.y - r - 9)
         }
         ctx.restore()
       }

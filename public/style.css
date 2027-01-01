@@ -1553,6 +1553,108 @@ dialog h2 {
 #instruments .metric b {
   font-size: 15px;
 }
+#instruments.air-panel {
+  align-items: start;
+  row-gap: 9px;
+  column-gap: 18px;
+  max-height: 46%;
+}
+#instruments.air-panel .metric {
+  gap: 2px;
+}
+.air-panel .metric small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.air-panel .metric [data-delta='1'] {
+  color: var(--mint);
+}
+.air-panel .metric [data-delta='-1'] {
+  color: #f7c47b;
+}
+.air-return,
+.air-notes {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 5px 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.air-return {
+  color: #c3d6e3;
+  border-top: 1px solid #ffffff26;
+  padding-top: 9px;
+}
+.air-return:first-child {
+  border: 0;
+  padding: 0;
+}
+.air-return svg {
+  color: var(--mint);
+  transform: rotate(37deg);
+  margin-right: -6px;
+}
+.air-return b {
+  color: var(--mint);
+  font-size: 15px;
+}
+.air-return small {
+  margin-left: auto;
+  color: #b3c1cc;
+  font-size: 12px;
+}
+.air-notes {
+  color: var(--gold);
+  font-size: 12px;
+  font-weight: 750;
+}
+.air-notes strong {
+  color: #ff9295;
+}
+.air-range {
+  justify-content: space-between;
+  gap: 8px;
+}
+.air-range output {
+  color: var(--mint);
+  font-weight: 800;
+  white-space: nowrap;
+}
+#airTypes {
+  padding: 17px 20px;
+  border-radius: 12px;
+  background: #18242e;
+  margin: 12px 0;
+}
+#airTypes h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+#airTypes div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#airTypes span {
+  border: 1px solid #354758;
+  border-radius: 6px;
+  padding: 5px 9px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+#airTypes b {
+  color: var(--mint);
+  margin-left: 5px;
+}
+#airTypes p {
+  font-size: 12px;
+  color: #b3c1cc;
+  line-height: 1.5;
+  margin: 10px 0 0;
+}
 .dense .entry {
   min-height: 40px;
   padding-block: 4px;
@@ -1830,13 +1932,45 @@ dialog h2 {
   #battle:not(.compact, .noSidebar) #viewport {
     overflow: visible;
   }
+  #battle {
+    --gauge-height: 68px;
+  }
+  #battle:has(.air-panel:not([hidden])) {
+    --gauge-height: 88px;
+  }
+  #battle:has(.air-panel .air-return),
+  #battle:has(.air-panel .air-notes) {
+    --gauge-height: 110px;
+  }
+  #battle:has(.air-panel .air-return):has(.air-panel .air-notes) {
+    --gauge-height: 144px;
+  }
+  .air-panel .metric small {
+    font-size: 10px;
+  }
+  #instruments .air-return,
+  #instruments .air-notes {
+    font-size: 11px;
+    gap: 4px 9px;
+  }
+  #instruments .air-return {
+    padding-top: 6px;
+  }
+  #instruments .air-return b {
+    font-size: 12px;
+  }
+  #instruments .air-return small {
+    font-size: 10px;
+  }
   #battle:not(.compact, .noSidebar) #instruments {
     top: 100%;
     left: 0;
     bottom: auto;
     width: 100%;
     max-width: 100%;
-    height: 68px;
+    height: var(--gauge-height);
+    max-height: var(--gauge-height);
+    align-content: safe center;
     grid-template-columns: repeat(4, 1fr);
     align-items: center;
     gap: 6px;
@@ -1847,7 +1981,7 @@ dialog h2 {
     background: #101820;
   }
   #battle:not(.compact, .noSidebar):has(#instruments:not([hidden])) aside {
-    padding-top: 68px;
+    padding-top: var(--gauge-height);
   }
   #instruments .metric {
     min-width: 0;
@@ -1855,8 +1989,55 @@ dialog h2 {
   }
 }
 @media (max-width: 355px) {
-  #battle:not(.compact, .noSidebar) #instruments {
+  #battle:not(.compact, .noSidebar) #instruments:not(.air-panel) {
     grid-template-columns: repeat(3, 1fr);
+  }
+  #battle:not(.compact, .noSidebar) #instruments.air-panel {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  #instruments.air-panel .metric span,
+  #instruments.air-panel .metric small {
+    font-size: 9px;
+  }
+  #instruments.air-panel .metric b {
+    font-size: 11px;
+  }
+  #instruments.air-panel .air-return {
+    gap: 6px;
+  }
+  #battle:has(.air-panel .air-return):has(.air-panel .air-notes) {
+    --gauge-height: 152px;
+  }
+}
+@media (max-width: 985px) {
+  #battle:is(.compact, .noSidebar) #viewport:has(#objectivesBar:not([hidden])) #instruments {
+    top: 130px;
+    max-height: calc(100% - 230px);
+  }
+}
+@media (min-width: 761px) and (max-width: 1150px) {
+  #instruments.air-panel {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 8px;
+    width: min(400px, calc(100% - 76px));
+    max-width: none;
+    padding: 11px;
+  }
+  #instruments.air-panel .metric span,
+  #instruments.air-panel .metric small {
+    font-size: 10px;
+  }
+  #instruments.air-panel .metric b {
+    font-size: 13px;
+  }
+  .air-return,
+  .air-notes {
+    font-size: 11px;
+    gap: 5px 10px;
+  }
+  .air-return b {
+    font-size: 13px;
   }
 }
 #objectivesBar {

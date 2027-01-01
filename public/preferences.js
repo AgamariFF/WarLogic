@@ -119,7 +119,29 @@ const instruments = [
   ['water1', 'Охлаждение'],
   ['flaps', 'Закрылки'],
   ['gear', 'Шасси'],
+  ['airbrake', 'Воздушный тормоз'],
+  ['aoa', 'Угол атаки'],
+  ['heading', 'Курс по компасу'],
 ]
+const airMap = [
+  ['airRunways', 'Союзные ВПП', 'Ближайшая полоса выделена бирюзовым'],
+  ['airGround', 'Наземная техника', 'В авиации скрыта по умолчанию'],
+  ['airLabels', 'Подписи отметок игры', 'Только прямые обозначения из списка объектов 8111'],
+]
+const airNotes = [
+  ['runwayInfo', 'Ближайшая союзная ВПП', 'Расстояние и азимут до центра, длина полосы'],
+  ['airTrend', 'Изменения за 10 секунд', 'Под приборной скоростью и высотой'],
+  ['airControls', 'Выпущенная механизация', 'Шасси, закрылки и воздушный тормоз при ненулевом положении'],
+  ['airReserve', 'Мало топлива', 'Доля от полной массы топлива по данным игры'],
+]
+const airRanges = {
+  minRunway: [0, 4000, 100, 'Минимальная длина ВПП', ' м'],
+  fuelLimit: [1, 50, 1, 'Порог топлива', ' %'],
+}
+function airSlider(key) {
+  const [min, max, step, label, unit] = airRanges[key]
+  return `<label class="range air-range"><span>${label} <output for="setting-${key}">${settings[key]}${unit}</output></span><input id="setting-${key}" data-setting="${key}" data-unit="${unit}" type="range" min="${min}" max="${max}" step="${step}" value="${settings[key]}"></label>`
+}
 export const profiles = { auto: 'Авто', ground: 'Танки', air: 'Авиация' }
 export let preference = Object.hasOwn(profiles, read('profile')) ? read('profile') : 'auto'
 export let profile = preference === 'air' ? 'air' : 'ground'
@@ -138,7 +160,10 @@ export function defaults(id) {
     values[key] = false
   for (const [key] of instruments) values[key] = ['ias', 'altitude', 'climb', 'fuelPct'].includes(key)
   values.objectiveBases = id === 'air'
-  if (id === 'air') Object.assign(values, { gauges: true, auto: true })
+  for (const [key] of [...airMap, ...airNotes]) values[key] = id === 'air' && key !== 'airGround'
+  values.airTypes = id === 'air'
+  Object.assign(values, { minRunway: 1000, fuelLimit: 15 })
+  if (id === 'air') Object.assign(values, { gauges: true, auto: true, fuelTime: true })
   return values
 }
 function load(id) {
@@ -146,7 +171,8 @@ function load(id) {
   const stored = read(id) || {}
   for (const [key, fallback] of Object.entries(defaults(id))) {
     let v = stored[key]
-    if (ranges[key] && (v < ranges[key][0] || v > ranges[key][1])) v = null
+    const limits = ranges[key] || airRanges[key]
+    if (limits && (!Number.isFinite(v) || v < limits[0] || v > limits[1])) v = null
     if (key === 'accent' && !colors.includes(v)) v = null
     settings[key] = typeof v === typeof fallback ? v : fallback
   }
@@ -205,10 +231,19 @@ export function settingsPanel(tab) {
   const nav = Object.entries({ map: 'Карта', panels: 'Панели', gauges: 'Приборы', view: 'Вид' })
     .map(([k, v]) => `<button data-config="${k}" aria-pressed="${k === tab}">${v}</button>`)
     .join('')
-  const section = ([title, ...fields]) => `<h3>${title}</h3>${fields.map((args) => check(...args)).join('')}`
+  const section = ([title, ...fields]) =>
+    `<h3>${title}</h3>${fields.map((args) => check(...args)).join('')}`
   let body = schema[tab].map(section).join('')
+  if (tab === 'map' && profile === 'air')
+    body = section(['Авиация', ...airMap]) + airSlider('minRunway') + body
   if (tab === 'gauges') {
-    if (profile === 'air') body += section(['Лётные приборы на карте', ...instruments])
+    if (profile === 'air')
+      body =
+        section(schema.gauges[0]) +
+        section(['В полёте', ...airNotes]) +
+        airSlider('fuelLimit') +
+        section(['Лётные приборы на карте', ...instruments]) +
+        section([...schema.gauges[1], ['airTypes', 'Типы отметок 8111']])
     body +=
       '<p>На карте видны только доступные показатели. Путь и максимум скорости считаются по маркеру игрока.</p>'
   }

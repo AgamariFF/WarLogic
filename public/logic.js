@@ -203,7 +203,7 @@ export class Tracks {
         cls.optical = item.estimated === true
         cls.estimated = cls.optical
       }
-      next.push({ ...cls, x, y, dx, dy, tag, label, uid, type: item.type })
+      next.push({ ...cls, x, y, dx, dy, tag, label, uid, type: item.type, icon: item.icon })
     }
     const dt = (at - this.at) / 1000
     const old = dt >= 0 && dt < 1.8 ? this.prev : []

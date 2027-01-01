@@ -90,6 +90,11 @@ export function demo(t, air = false) {
       }
     }
     objects.splice(-3)
+    objects.push(
+      { type: 'airfield', color: 'blue', sx: 0.535, sy: 0.822, ex: 0.603, ey: 0.767 },
+      { type: 'airfield', color: 'blue', sx: 0.683, sy: 0.193, ex: 0.732, ey: 0.246 },
+      { type: 'airfield', color: 'blue', sx: 0.386, sy: 0.72, ex: 0.395, ey: 0.725 },
+    )
     objects.push({ icon: 'respawn_base_fighter', type: 'base', x: 0.21, y: 0.79, color: 'blue' })
     return {
       at: Math.round(t * 1000),

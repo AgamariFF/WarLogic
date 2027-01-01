@@ -1,5 +1,6 @@
 import { clean, lengthText, trend, distance, sector, bearing, azimuth } from './logic.js'
 import { icon, esc } from './icons.js'
+import { gameTypes } from './air-map.js'
 export const $ = (id) => document.getElementById(id)
 export function fill(el, html) {
   if (el._html === html || el.querySelector('button:active')) return
@@ -180,6 +181,17 @@ export function telemetry(data, model, live) {
       metric('Позиция', !me ? 'Нет данных' : model.estimated ? 'Мини-карта · оценка' : 'Из карты'),
   )
   const query = $('param').value.toLowerCase().trim()
+  const types = model.air && d && model.settings.airTypes ? gameTypes(data?.objects) : []
+  const filtered = types.filter(([name]) => !query || name.toLowerCase().includes(query))
+  $('airTypes').hidden = !filtered.length
+  fill(
+    $('airTypes'),
+    filtered.length
+      ? `<h3>Типы отметок · ${demo ? 'демо' : '8111'}</h3>
+    <div>${filtered.map(([type, count]) => `<span>${esc(type)} <b>${count}</b></span>`).join('')}</div>
+    <p>Поля type в текущем списке до фильтрации слоёв. Отсутствие записи не означает, что в бою нет такого объекта.</p>`
+      : '',
+  )
   const metrics = (model.readings || []).filter(
     (row) => model.settings[row.group] && (!query || row.label.toLowerCase().includes(query)),
   )

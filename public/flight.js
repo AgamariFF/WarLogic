@@ -93,29 +93,41 @@ export class FlightComputer {
     for (const [key, label, field, unit, digits] of motion) {
       numeric('motion', key, label, s[field], unit, digits)
     }
-    if (Number.isFinite(i.compass)) {
-      numeric('motion', 'heading', 'Курс', ((Math.round(i.compass) % 360) + 360) % 360, '°')
-    }
+    const heading = Number.isFinite(i.compass) ? ((Math.round(i.compass) % 360) + 360) % 360 : null
+    numeric('motion', 'heading', 'Курс', heading, '°')
 
+    let fuelPct = null,
+      fuelSeconds = null
     const kg = s['Mfuel, kg'],
       total = s['Mfuel0, kg']
     if (Number.isFinite(kg) && kg >= 0) {
       numeric('fuel', 'fuelKg', 'Топливо', kg, ' кг', 1)
       if (Number.isFinite(total) && total > 0 && kg <= total) {
-        numeric('fuel', 'fuelPct', 'Доля топлива', (kg / total) * 100, ' %', 1)
+        fuelPct = Number(((kg / total) * 100).toFixed(1))
+        numeric('fuel', 'fuelPct', 'Доля топлива', fuelPct, ' %', 1)
       }
     }
     const source = JSON.stringify(
-      [i.type, s.type, total, data.info?.map_generation].map((value) =>
-        typeof value === 'string' || Number.isFinite(value) ? value : null,
-      ),
+      [
+        i.type,
+        s.type,
+        total,
+        data.info?.map_generation,
+        data.info?.map_min?.[0],
+        data.info?.map_min?.[1],
+        data.info?.map_max?.[0],
+        data.info?.map_max?.[1],
+      ].map((value) => (typeof value === 'string' || Number.isFinite(value) ? value : null)),
     )
     const rate = this.#sample(source, data.at, kg)
     if (rate && Number.isFinite(rate * 60)) {
       const burn = rate * 60 < 0.01 ? '< 0,01' : '≈ ' + format(rate * 60, 2)
       add('fuel', 'fuelRate', 'Расход', burn + ' кг/мин')
       const seconds = Math.round(kg / rate)
-      if (Number.isSafeInteger(seconds)) add('fuel', 'fuelTime', 'Хватит на', '≈ ' + duration(seconds))
+      if (Number.isSafeInteger(seconds)) {
+        fuelSeconds = seconds
+        add('fuel', 'fuelTime', 'Хватит на', '≈ ' + duration(seconds))
+      }
     }
 
     for (let n = 1; n <= 16; n++) {
@@ -124,6 +136,8 @@ export class FlightComputer {
       }
     }
     for (const [key, label, field] of controls) numeric('extra', key, label, s[field], ' %')
+    // The dashboard can reuse these readings without parsing display strings.
+    return { source, heading, fuelPct, fuelSeconds }
   }
 
   #sample(source, at, kg) {

@@ -1,5 +1,8 @@
 import { demo } from './demo.js'
-import { FlightComputer, flightDemo } from './flight.js'
+import { flightDemo } from './flight.js'
+import { FlightStatus } from './air-status.js'
+import { airObjects, friendlyRunways, mapLabel } from './air-map.js'
+import { flightPanel } from './flight-panel.js'
 import {
   profiles,
   profile,
@@ -26,7 +29,7 @@ document
   .querySelectorAll('[data-icon]')
   .forEach((i) => i.replaceWith(document.createRange().createContextualFragment(icon(i.dataset.icon))))
 let config = 'panels',
-  flight = new FlightComputer(),
+  flight = new FlightStatus(),
   stats = {}
 function synthetic(t) {
   if (profile === 'ground') return demo(t)
@@ -98,13 +101,25 @@ function updateSelection() {
     if (p.blink) return settings.scouts && settings.enemy
     return settings[p.group]
   })
+  if (air)
+    for (const p of model.visible) {
+      if (p.kind !== 'other') continue
+      p.gameLabel = settings.airLabels ? mapLabel(p) : ''
+      if (p.originalName === undefined) p.originalName = p.name
+      p.name = p.gameLabel || p.originalName
+    }
   const previous = model.target?.key
   const wasLocked = selection.locked
   model.target = selection.update(me, model.visible, d, air ? 'air' : 'tank')
   model.locked = selection.locked
   if (wasLocked && !selection.locked) group = 'enemy'
   if (!model.target || previous !== model.target.key || model.target.lastSeen) samples = []
-  if (model.target && !model.target.lastSeen && Number.isFinite(data?.at) && data.at !== samples.at(-1)?.at) {
+  if (
+    model.target &&
+    !model.target.lastSeen &&
+    Number.isFinite(data?.at) &&
+    data.at !== samples.at(-1)?.at
+  ) {
     samples.push({ at: data.at, m: targetDistance(model.target) })
     samples = samples.filter((q) => data.at - q.at <= 20000).slice(-100)
   }
@@ -137,7 +152,7 @@ function reset(key) {
   model.trail = []
   baseline = {}
   model.me = null
-  flight = new FlightComputer()
+  flight = new FlightStatus()
   stats = { trip: 0, peak: 0, start: null }
   if ($('layerMenu')) $('layerMenu').hidden = true
   $('layers').setAttribute('aria-expanded', 'false')
@@ -148,7 +163,7 @@ function reset(key) {
 function ingest(frame, isDemo) {
   if (!isDemo && syncProfile(frame)) {
     if (activeModal === 'settings') drawSettings()
-    flight = new FlightComputer()
+    flight = new FlightStatus()
     selection.auto()
   }
   model.air = profile === 'air'
@@ -179,19 +194,20 @@ function ingest(frame, isDemo) {
   model.demo = isDemo
   model.d = d
   model.readings = []
+  model.airStatus = null
   if (!d) {
     render()
     return
   }
   if (model.air) {
-    flight.update(frame)
+    model.airStatus = flight.update(frame)
     model.readings = flight.metrics()
   }
   if (stats.start === null) stats.start = frame.at
   map.background(isDemo ? '/terrain.webp' : '/api/map?gen=' + (frame.info.map_generation ?? -1))
   const allowBlinkHold = settings.scouts && settings.enemy && !model.air
   const incoming = tracks.update(
-    frame.objects,
+    model.air ? airObjects(frame.objects, settings) : frame.objects,
     frame.at,
     d,
     settings.swap && !isDemo,
@@ -336,9 +352,15 @@ function gauges() {
       value: Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0'),
     })
   }
-  $('instruments').hidden = !model.d || !s.gauges || !rows.length
-  if (!$('instruments').hidden)
-    fill($('instruments'), rows.map((row) => metric(esc(row.label), esc(row.value))).join(''))
+  const html =
+    !model.d || !s.gauges
+      ? ''
+      : model.air
+        ? flightPanel(rows, model.airStatus, model.nearestRunway, s)
+        : rows.map((row) => metric(esc(row.label), esc(row.value))).join('')
+  $('instruments').hidden = !html
+  $('instruments').classList.toggle('air-panel', model.air)
+  fill($('instruments'), html)
 }
 const objectiveRank = { ping: 0, zone: 1, base: 2 }
 const objectiveSetting = { ping: 'pingRange', zone: 'objectives', base: 'objectiveBases' }
@@ -355,6 +377,15 @@ function objectiveOrder({ p: a }, { p: b }) {
 }
 function render() {
   updateSelection()
+  const fields =
+    model.air && model.d && (settings.airRunways || (settings.gauges && settings.runwayInfo))
+      ? friendlyRunways(data?.objects, model.me, model.d, {
+          swap: settings.swap && !model.demo,
+          minRunway: settings.minRunway,
+        })
+      : []
+  model.nearestRunway = model.me ? fields[0] : null
+  model.runways = settings.airRunways ? fields : []
   updateHud(model)
   if (activeModal === 'hud') syncHudLayer()
   const { d, me, target, demo: isDemo } = model
@@ -472,7 +503,12 @@ function layers() {
   fill(
     $('layerMenu'),
     groups.map((k) => check(k, groupNames[k])).join('') +
-      check('scouts', 'Мигающие отметки') +
+      (model.air
+        ? check('airRunways', 'Союзные ВПП') +
+          check('airGround', 'Наземная техника') +
+          check('airLabels', 'Подписи отметок игры') +
+          check('gauges', 'Приборы в полёте')
+        : check('scouts', 'Мигающие отметки')) +
       check('ping', 'Жёлтые метки «!»') +
       check('pingRange', 'Дальность до «!» вверху') +
       check('grid', 'Сетка') +
@@ -529,6 +565,7 @@ function dialog(type) {
   if (type === 'help')
     html(`<h3>Как выбирается цель</h3>
     <p>WarLogic автоматически находит ближайшего видимого противника текущего профиля. Один щелчок по объекту на карте или в списке закрепляет выбор. Если объект пропадёт, автовыбор возобновится.</p>
+    ${model.air ? '<h3>Авиация</h3><p>ВПП выбирается по расстоянию до центра союзной полосы. Азимут показывает направление к центру от севера карты. Минимальная длина задаётся в «Настройки → Карта». Порог топлива, изменения за 10 секунд и подсказки о механизации можно изменить в разделе «Приборы».</p><p>Подписи объектов приходят от игры. Если игра не передаёт отдельную отметку, WarLogic не определяет её по косвенным признакам. Состав данных можно посмотреть в «Телеметрии».</p>' : ''}
     <p>В танковых боях белый контур обозначает мигающую отметку противника. Между вспышками значок ненадолго тускнеет. «Последняя отметка» показывает, где техника была видна в последний раз. Её движение не прогнозируется. Отключить эти отметки можно в меню «Слои».</p>
     <p>Жёлтые метки «!» появляются перед точками захвата. Дальность до каждой обновляется автоматически, а выбранная цель остаётся прежней. Чтобы закрепить саму метку, нажмите на неё. Видимость меток и их расстояний в верхней полосе регулируется в меню «Слои».</p>
     <p>Наведите мышь на карту, чтобы увидеть расстояние от вашей техники до курсора. Выбранная цель не меняется. В меню «Слои» можно отключить эту подсказку и отдельно настроить точки захвата и базы в верхней полосе.</p>
@@ -716,7 +753,9 @@ document.addEventListener('input', (e) => {
   }
   if (k) {
     updateSetting(k, input.type === 'range' ? Number(input.value) : input.checked)
-    if (k === 'swap' && data) ingest(data, model.demo)
+    if (input.dataset.unit)
+      input.closest('label').querySelector('output').value = input.value + input.dataset.unit
+    if ((k === 'swap' || k === 'airGround') && data) ingest(data, model.demo)
     if ((k === 'scouts' || k === 'enemy') && !input.checked && data) ingest(data, model.demo)
     if (['ping', 'scouts', 'enemy'].includes(k) && mode === 'live') restartPoll()
   }
