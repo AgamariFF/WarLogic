@@ -26,12 +26,14 @@ const schema = {
       ['enemy', 'Противники'],
       ['ally', 'Союзники'],
       ['other', 'Точки и ориентиры'],
+      ['ping', 'Жёлтые метки «!»', 'Отдельный слой на карте и в списке объектов'],
     ],
     [
       'Измерения',
       ['line', 'Линия до цели'],
       ['range', 'Расстояние на линии'],
       ['cursor', 'Расстояние под курсором', 'От вашей позиции до места наведения на карте'],
+      ['pingRange', 'Дальность до «!» в верхней полосе', 'При включённом слое жёлтых меток'],
       ['objectives', 'Точки захвата в верхней полосе'],
       ['objectiveBases', 'Базы в верхней полосе', 'Не влияет на карту и список объектов'],
       ['rings', 'Кольца дальности'],
@@ -198,8 +200,7 @@ export function settingsPanel(tab) {
   const nav = Object.entries({ map: 'Карта', panels: 'Панели', gauges: 'Приборы', view: 'Вид' })
     .map(([k, v]) => `<button data-config="${k}" aria-pressed="${k === tab}">${v}</button>`)
     .join('')
-  const section = ([title, ...fields]) =>
-    `<h3>${title}</h3>${fields.map((args) => check(...args)).join('')}`
+  const section = ([title, ...fields]) => `<h3>${title}</h3>${fields.map((args) => check(...args)).join('')}`
   let body = schema[tab].map(section).join('')
   if (tab === 'gauges') {
     if (profile === 'air') body += section(['Лётные приборы на карте', ...instruments])
@@ -224,7 +225,7 @@ export function settingsPanel(tab) {
       body
   }
   return `<label class="check capture-setting">
-    <span>Считывать мини-карту игры<small>Только видимые отметки окна War Thunder, локально. При пустом ответе 8111</small><small id="scanStatus"></small></span>
+    <span>Считывать мини-карту игры<small>Когда 8111 не передаёт объекты или метку „!“. Обработка только видимых отметок окна War Thunder на этом компьютере.</small><small id="scanStatus"></small></span>
     <input type="checkbox" data-global="minimap" ${minimap ? 'checked' : ''}>
     </label><div class="profileNote">Профиль «${profiles[profile]}» · Автосохранение</div>
     <div class="segmented">${nav}</div>

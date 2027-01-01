@@ -29,9 +29,12 @@ const mark = (x, y) => p.mouse.click(x, y)
 const wait = (t) => p.waitForTimeout(t)
 const game = demo(0)
 let feedReads = 0,
+  pingReads = false,
   disabled = false,
   current = {
     ...game,
+    source: '8111',
+    minimapStatus: 'pings',
     objects: null,
     info: { ...game.info, map_generation: 5 },
     hud: { damage: [], events: [{ id: 7, msg: 'STALE' }] },
@@ -41,6 +44,7 @@ await p.route('**/api/snapshot*', async (r) => {
   const feed = r.request().url().includes('feed=1')
   if (feed) feedReads++
   disabled = r.request().url().includes('minimap=0')
+  pingReads = r.request().url().includes('pings=1')
   await r.fulfill({
     json: { ...current, at: Date.now(), hud: feed ? current.hud : null, chat: feed ? current.chat : null },
   })
@@ -70,6 +74,32 @@ try {
   assert.equal(await txt('#targetTitle'), 'Цель закреплена')
   assert.equal(await txt('.identity h3'), 'Тяжёлый танк')
   const locked = await txt('.measurement strong')
+  const pingRow = '#objectivesBar button[data-kind=ping]'
+  assert.equal(pingReads, true)
+  current.objects.push({ type: 'map_ping', icon: 'map_ping', x: 0.38, y: 0.523, estimated: true })
+  await s(pingRow).waitFor()
+  assert.match(await txt(pingRow), /≈\s*280\s*м/)
+  assert.deepEqual(await s('#objectivesBar i').allTextContents(), ['!', 'A', 'B', 'C'])
+  assert.equal(await txt('#targetTitle'), 'Цель закреплена')
+  assert.equal(await txt('.measurement strong'), locked)
+  await act('layers')
+  await click('[data-setting=pingRange]')
+  assert.equal(await s(pingRow).count(), 0)
+  assert.equal(await txt('#count'), '16')
+  await click('[data-setting=pingRange]')
+  await click('[data-setting=ping]')
+  await wait(330)
+  assert.equal(pingReads, false)
+  assert.equal(await txt('#count'), '15')
+  await click('[data-setting=ping]')
+  await act('layers')
+  current.objects.pop()
+  await wait(410)
+  assert.equal(await s(pingRow).count(), 0)
+  assert.equal(await txt('#targetTitle'), 'Цель закреплена')
+  assert.equal(await txt('.measurement strong'), locked)
+  assert.equal(pingReads, true)
+  console.log('Ping range, concurrent native tracks, independent visibility and disappearance OK')
   current.objects[2].x += 0.005
   await wait(480)
   assert.notEqual(await txt('.measurement strong'), locked)
@@ -127,6 +157,7 @@ try {
   await click('[data-global=minimap]')
   await wait(300)
   assert.equal(disabled, true)
+  assert.equal(pingReads, false)
   await click('[data-global=minimap]')
   await wait(300)
   assert.equal(disabled, false)

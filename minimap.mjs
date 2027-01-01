@@ -4,10 +4,14 @@ import { dimensions } from './public/logic.js'
 const red = 1,
   blue = 2,
   gold = 3,
-  white = 4
+  white = 4,
+  yellow = 5
 function colour(b, g, r) {
   if (r >= 145 && r - g >= 88 && r - b >= 90 && g < 115) return red
   if (b >= 134 && b - g >= 60 && b - r >= 86 && r < 112) return blue
+  // The alert is lemon yellow even when translucent. The player's arrow
+  // has an amber border with a much larger difference between red and green.
+  if (Math.min(r, g) >= 137 && Math.abs(r - g) <= 17 && Math.min(r, g) - b > 80) return yellow
   if (r >= 198 && g >= 158 && r - b > 38 && g - b > 24 && r >= g - 7 && r - g < 82) return gold
   if (Math.min(r, g, b) > 175 && Math.max(r, g, b) - Math.min(r, g, b) < 37) return white
   return 0
@@ -110,7 +114,7 @@ export function diamonds({ size, unit: u, classes }) {
   for (let y = R + 1; y < size - R - 1; y++)
     for (let x = R + 1; x < size - R - 1; x++) {
       const c = at(x, y - R + 1)
-      if (!c || c === gold || (at(x - R + 1, y) !== c && at(x + R - 1, y) !== c)) continue
+      if (!c || c === gold || c === yellow || (at(x - R + 1, y) !== c && at(x + R - 1, y) !== c)) continue
       let rim = 0,
         outer = 0
       for (let i = 0; i < 4; i++) {
@@ -163,6 +167,19 @@ const letters = {
     '11111111',
     '11111110',
   ],
+  // The narrower, antialiased glyph in neutral white diamonds has a
+  // one-pixel stem. Match its two bowls separately from the diagonal A.
+  Bn: [
+    '01111100',
+    '01000110',
+    '01000110',
+    '01101100',
+    '01111100',
+    '01100110',
+    '01000010',
+    '01000110',
+    '01111100',
+  ],
   C: [
     '00111110',
     '01111111',
@@ -195,11 +212,70 @@ function readLetter(frame, view, p) {
           }
         if (misses < low) {
           low = misses
-          label = letter
+          label = letter[0]
         }
       }
   }
   return low <= 21 ? label : '•'
+}
+
+// Match the printed exclamation and its circular rim separately. The two
+// parts can be disconnected, even in a single frame, due to anti-aliasing.
+const rays = Array.from({ length: 24 }, (_, i) => [
+  Math.cos((i * Math.PI) / 12),
+  Math.sin((i * Math.PI) / 12),
+])
+function pings({ parts, classes, size, unit: u }) {
+  const found = []
+  const lit = (x, y) => {
+    x = Math.round(x)
+    y = Math.round(y)
+    return x >= 0 && y >= 0 && x < size && y < size && classes[y * size + x] === yellow
+  }
+  function score(x, y) {
+    const stroke = (dy) =>
+      lit(x, y + dy * u) || lit(x - 0.65 * u, y + dy * u) || lit(x + 0.65 * u, y + dy * u)
+    if (!stroke(-2) || (!stroke(3) && !stroke(4))) return 0
+    let mid = 0,
+      sides = 0
+    for (let i = -4; i <= 1; i++) {
+      if (stroke(i)) mid++
+      if (lit(x - 3.5 * u, y + i * u)) sides++
+      if (lit(x + 3.5 * u, y + i * u)) sides++
+    }
+    if (mid < 4 || sides > 3) return 0
+    let rim = 0,
+      inner = 0,
+      outer = 0
+    for (const [dx, dy] of rays) {
+      const on = (r) => lit(x + dx * r * u, y + dy * r * u)
+      if (on(8.25)) rim += 2
+      else if (on(7.25) || on(9.25) || on(10.25)) rim++
+      if (on(5.5)) inner++
+      if (on(12)) outer++
+    }
+    return rim >= 29 && inner <= 7 && outer <= 8 ? rim + mid - sides - inner - outer : 0
+  }
+  for (const p of parts) {
+    if (p.c !== yellow) continue
+    const ring = p.width >= 12 * u && p.height >= 12 * u && p.width <= 24 * u && p.height <= 24 * u
+    const bar = p.width <= 5 * u && p.height >= 3 * u && p.height <= 11 * u
+    if (!ring && !bar) continue
+    const cx = Math.round(p.left + (p.width - 1) / 2)
+    const cy = Math.round(p.top + (p.height - 1) / 2 + (!ring && p.height < 7 * u ? 1.5 * u : 0))
+    const r = Math.max(1, Math.ceil(1.3 * u))
+    let best = null
+    for (let y = cy - r; y <= cy + r; y++)
+      for (let x = cx - r; x <= cx + r; x++) {
+        const value = score(x, y)
+        if (value > 0 && (!best || best.value < value)) best = { x, y, value }
+      }
+    if (!best) continue
+    const prev = found.find((old) => Math.hypot(old.x - best.x, old.y - best.y) < 10 * u)
+    if (!prev) found.push(best)
+    else if (prev.value < best.value) Object.assign(prev, best)
+  }
+  return found
 }
 
 function player(view) {
@@ -257,7 +333,7 @@ function player(view) {
   }
   return points.length === 1 ? points[0] : null
 }
-export function detect(frame, info) {
+export function detect(frame, info, onlyPings = false) {
   const view = inspect(frame, info)
   if (!view) return []
   const { size, grid, unit: u, parts, linesX, linesY } = view
@@ -271,6 +347,15 @@ export function detect(frame, info) {
     y: grid.top + (grid.height * (p.y + 0.5)) / size,
   })
   const tint = (c) => (c === red ? 'red' : c === blue ? 'blue' : 'white')
+  const alerts = pings(view).map((p) => ({
+    ...xy(p),
+    type: 'map_ping',
+    icon: 'map_ping',
+    label: '!',
+    color: 'yellow',
+    estimated: true,
+  }))
+  if (onlyPings) return alerts
   const me = player(view)
   // A vehicle can touch its team's spawn symbol. Allow for the attached
   // pixels so the diamond-shaped end of a base cannot become another zone.
@@ -285,11 +370,13 @@ export function detect(frame, info) {
       p.width >= p.height * 1.25,
   )
   const zones = diamonds(view).filter(
-    (p) => !bases.some((q) => Math.abs(p.x - q.x) < 24 * u && Math.abs(p.y - q.y) < 16 * u),
+    (p) =>
+      p.score >= 10 && !bases.some((q) => Math.abs(p.x - q.x) < 24 * u && Math.abs(p.y - q.y) < 16 * u),
   )
   if (zones.length > 6) return []
   const out = []
   if (me) out.push({ ...xy(me), icon: 'Player', type: 'tank' })
+  out.push(...alerts)
   for (const p of zones)
     out.push({
       ...xy(p),

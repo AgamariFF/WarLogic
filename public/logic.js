@@ -101,9 +101,27 @@ export function affiliation(item, swap = false) {
   if (g > r * 1.15 && g > b * 1.15) return 'ally'
   return 'other'
 }
+export function isPing(item) {
+  return (
+    onMap(item) &&
+    [item.icon, item.type].some((value) =>
+      /^(?:map[_ -]?ping|ping|attention|attention[_ -]?to[_ -]?(?:the[_ -]?)?map|exclamation[_ -]?mark|!)$/i.test(
+        String(value || ''),
+      ),
+    )
+  )
+}
 export function identify(item, swap) {
   if (!onMap(item)) return null
   if (item.icon === 'Player') return { group: 'player', kind: 'player', name: 'Вы' }
+  if (isPing(item))
+    return {
+      group: 'other',
+      side: 'other',
+      kind: 'ping',
+      name: 'Метка !',
+      estimated: item.estimated === true,
+    }
   const tag = [item.icon, item.type].join(' ').toLowerCase().replace(/[-_]/g, '')
   const side = affiliation(item, swap)
   const zone = /capturezone|defendingpoint|bombingpoint|capzone/.test(tag)
@@ -161,7 +179,12 @@ export class Tracks {
       const { x, y, dx, dy } = item
       const uid = ['string', 'number'].includes(typeof item.id) ? String(item.id) : null
       const tag = cls.group === 'player' ? 'self' : [cls.group, item.icon, item.type, uid].join('/')
-      const label = cls.kind === 'zone' ? String(item.label || rowName(zone)).slice(0, 3) : ''
+      const label =
+        cls.kind === 'ping'
+          ? '!'
+          : cls.kind === 'zone'
+            ? String(item.zone_label || item.label || rowName(zone)).slice(0, 3)
+            : ''
       if (cls.kind === 'zone') zone++
       next.push({ ...cls, x, y, dx, dy, tag, label, uid, type: item.type })
     }

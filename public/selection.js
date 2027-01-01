@@ -64,6 +64,6 @@ export function objectiveRows(me, objects, d) {
   if (!Array.isArray(objects)) return []
   const ready = canMeasure(me, d)
   return objects
-    .filter((p) => visible(p) && (p.kind === 'zone' || p.kind === 'base'))
+    .filter((p) => visible(p) && (p.kind === 'zone' || p.kind === 'base' || p.kind === 'ping'))
     .map((p) => ({ p, m: ready ? distance(me, p, d) : null }))
 }

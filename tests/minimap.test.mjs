@@ -154,6 +154,12 @@ test('Capture diamonds use printed letters, not screen order or ownership', () =
   )
 })
 
+test('A narrow B on a neutral point keeps its label alongside A and C', () => {
+  const f = frame()
+  f.diamond(166, 165, white, [0x7c, 0x46, 0x46, 0x6c, 0x7c, 0x66, 0x42, 0x46, 0x7c])
+  assert.equal(read(f).find((p) => p.kind === 'zone')?.label, 'B')
+})
+
 test('Missing or ambiguous player arrows suppress automatic measurements', () => {
   for (const players of [0, 2]) {
     const f = frame()

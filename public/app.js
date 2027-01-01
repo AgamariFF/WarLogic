@@ -57,12 +57,14 @@ let feed = false,
   activeModal = ''
 const toggle = (el, on) => el.setAttribute('aria-pressed', String(!!on))
 const targetDistance = (p) => distance(model.me, p, model.d)
-const fmt = (m) => (model.estimated && Number.isFinite(m) ? '≈ ' : '') + lengthText(m, settings.auto)
+const fmt = (m, p) =>
+  ((model.estimated || p?.estimated) && Number.isFinite(m) ? '≈ ' : '') + lengthText(m, settings.auto)
 const scanMessages = {
   off: 'Считывание выключено',
   demo: 'В демо считывание приостановлено',
   waiting: 'Чтение мини-карты',
   active: 'Мини-карта · оценка',
+  pings: 'Метки «!» по мини-карте',
   unavailable: 'Мини-карта недоступна',
   unused: 'Ожидание данных игры',
 }
@@ -86,7 +88,7 @@ function notice(msg) {
 }
 function updateSelection() {
   const { me, d, air } = model
-  model.visible = objects.filter((p) => settings[p.group])
+  model.visible = objects.filter((p) => (p.kind === 'ping' ? settings.ping : settings[p.group]))
   const previous = model.target?.key
   const wasLocked = selection.locked
   model.target = selection.update(me, model.visible, d, air ? 'air' : 'tank')
@@ -233,6 +235,7 @@ async function poll() {
   const params = new URLSearchParams()
   if (feed && mode === 'live') params.set('feed', '1')
   if (!minimap || mode === 'demo') params.set('minimap', '0')
+  if (minimap && mode === 'live' && settings.ping && profile === 'ground') params.set('pings', '1')
   const start = performance.now()
   const timeout = setTimeout(() => request.abort(), 2600)
   try {
@@ -317,8 +320,10 @@ function gauges() {
   if (!$('instruments').hidden)
     fill($('instruments'), rows.map((row) => metric(esc(row.label), esc(row.value))).join(''))
 }
+const objectiveRank = { ping: 0, zone: 1, base: 2 }
+const objectiveSetting = { ping: 'pingRange', zone: 'objectives', base: 'objectiveBases' }
 function objectiveOrder({ p: a }, { p: b }) {
-  if (a.kind !== b.kind) return a.kind === 'zone' ? -1 : 1
+  if (a.kind !== b.kind) return objectiveRank[a.kind] - objectiveRank[b.kind]
   if (a.kind === 'zone') {
     const label = (p) => (p.label && p.label !== '•' ? p.label.toUpperCase() : '\uffff')
     if (label(a) !== label(b)) return label(a) < label(b) ? -1 : 1
@@ -333,7 +338,7 @@ function render() {
   const { d, me, target, demo: isDemo } = model
   layout()
   const scan = scanState()
-  const scanning = scan === 'active' || scan === 'waiting'
+  const scanning = scan === 'active' || scan === 'waiting' || scan === 'pings'
   $('mode').className = isDemo ? 'demo' : scanning ? 'scanning' : d ? 'connected' : ''
   $('modeName').textContent = isDemo
     ? 'Демо-режим'
@@ -365,7 +370,7 @@ function render() {
     fill(
       $('compactTarget'),
       `<div><b>${esc(target.name)}</b><small>${sector(target, d)} · ${azimuth(bearing(me, target, d))}</small></div>
-    <strong>${fmt(targetDistance(target))}</strong>`,
+    <strong>${fmt(targetDistance(target), target)}</strong>`,
     )
   $('viewport').classList.toggle('inactive', !d)
   $('waiting').hidden = !!d
@@ -393,7 +398,7 @@ function render() {
   $('returnAuto').hidden = !model.locked
   $('battle').classList.toggle('locked', model.locked)
   const objectives = objectiveRows(me, all, d)
-    .filter(({ p }) => (p.kind === 'zone' ? settings.objectives : settings.objectiveBases))
+    .filter(({ p }) => settings[objectiveSetting[p.kind]])
     .sort(objectiveOrder)
   $('objectivesBar').hidden = !objectives.length
   fill(
@@ -401,9 +406,9 @@ function render() {
     objectives
       .map(
         ({ p, m }) =>
-          `<button data-pick="${p.key}" aria-pressed="${p === target}" title="${esc(p.name)} · ${sector(p, d)}" ${me ? '' : 'disabled'}>
-    <i class="${p.side}">${p.kind === 'zone' ? esc(p.label) : icon('flag', 16)}</i>
-    <b>${m === null ? sector(p, d) : fmt(m)}</b></button>`,
+          `<button data-pick="${p.key}" data-kind="${p.kind}" aria-pressed="${p === target}" title="${esc(p.name)} · ${sector(p, d)}" ${me ? '' : 'disabled'}>
+    <i class="${p.kind === 'ping' ? 'ping' : p.side}">${p.kind === 'base' ? icon('flag', 16) : esc(p.label)}</i>
+    <b>${m === null ? sector(p, d) : fmt(m, p)}</b></button>`,
       )
       .join(''),
   )
@@ -419,12 +424,12 @@ function render() {
         p,
       ) => `<button class="entry" ${me ? '' : 'disabled'} data-pick="${p.key}" aria-pressed="${p === target}">
     ${badge(p)}<span class="objectName">${esc(p.name)}</span><span class="cell">${sector(p, d)}</span>
-    <b>${fmt(targetDistance(p))}</b>${icon('right', 15)}</button>`,
+    <b>${fmt(targetDistance(p), p)}</b>${icon('right', 15)}</button>`,
     )
     .join('')
   const empty = !d
     ? 'Ожидание карты'
-    : !settings[group]
+    : !settings[group] && !(group === 'other' && settings.ping)
       ? 'Слой скрыт в настройках'
       : !objects.length
         ? 'Игра пока не передаёт объекты. Список обновится автоматически.'
@@ -444,6 +449,8 @@ function layers() {
   fill(
     $('layerMenu'),
     groups.map((k) => check(k, groupNames[k])).join('') +
+      check('ping', 'Жёлтые метки «!»') +
+      check('pingRange', 'Дальность до «!» вверху') +
       check('grid', 'Сетка') +
       check('rings', 'Кольца дальности') +
       check('trail', 'След движения') +
@@ -494,6 +501,7 @@ function dialog(type) {
   if (type === 'help')
     html(`<h3>Как выбирается цель</h3>
     <p>WarLogic автоматически находит ближайшего видимого противника текущего профиля. Один щелчок по объекту на карте или в списке закрепляет выбор. Если объект пропадёт, автовыбор возобновится.</p>
+    <p>Жёлтые метки «!» появляются перед точками захвата. Дальность до каждой обновляется автоматически, а выбранная цель остаётся прежней. Чтобы закрепить саму метку, нажмите на неё. Знак ≈ означает оценку по мини-карте. Видимость меток и их расстояний в верхней полосе регулируется в меню «Слои».</p>
     <p>Наведите мышь на карту, чтобы увидеть расстояние от вашей техники до курсора. Выбранная цель не меняется. В меню «Слои» можно отключить эту подсказку и отдельно настроить точки захвата и базы в верхней полосе.</p>
     <p>Расстояние измеряется по плоскости карты, без перепада высот. Скорость оценивается по перемещению. Азимут отсчитывается от верха карты. Цвет и значок помогают определить тип объекта и команду, но могут быть неточными.</p>
     <p>Если игра не передаёт позиции, WarLogic ждёт обновления. Оценки по мини-карте могут отклоняться от реальных координат. Считывание можно отключить в настройках.</p>
@@ -663,7 +671,7 @@ document.addEventListener('input', (e) => {
         ...live,
         minimapStatus: 'off',
         source: '8111',
-        objects: live.source === 'minimap' ? null : live.objects,
+        objects: live.source === 'minimap' ? null : (live.objects?.filter((p) => !p.estimated) ?? null),
       }
       if (mode === 'live') ingest(live, false)
     }
@@ -674,6 +682,7 @@ document.addEventListener('input', (e) => {
   if (k) {
     updateSetting(k, input.type === 'range' ? Number(input.value) : input.checked)
     if (k === 'swap' && data) ingest(data, model.demo)
+    if (k === 'ping' && mode === 'live') restartPoll()
   }
   render()
 })

@@ -1,7 +1,7 @@
 import { clamp, distance, heading, onMap, rowName, sector, lengthText } from './logic.js'
 import { tank } from './icons.js'
 const tankPath = new Path2D(tank)
-const C = { enemy: '#ff6469', ally: '#61adff', other: '#d3dce5', player: '#52f1c7' }
+const C = { enemy: '#ff6469', ally: '#61adff', other: '#d3dce5', player: '#52f1c7', ping: '#ffdb4d' }
 const rad = Math.PI / 180
 function line(ctx, x, y, u, v) {
   ctx.beginPath()
@@ -59,6 +59,13 @@ function marker(ctx, p, x, y, selected, scale) {
       ctx.fill(pointer)
       ctx.stroke(pointer)
     }
+  } else if (p.kind === 'ping') {
+    disk(ctx, 0, 0, 22, C.ping + '33', C.ping + '99', 1.2)
+    disk(ctx, 0, 0, 14, C.ping, '#48370b', 2)
+    ctx.shadowColor = 'transparent'
+    ctx.fillStyle = '#282008'
+    ctx.font = '800 22px Manrope, sans-serif'
+    ctx.fillText('!', 0, 0)
   } else if (p.kind === 'zone') {
     disk(ctx, 0, 0, 26, color + '22', color + '88', 1)
     disk(ctx, 0, 0, 17, '#162329e8', color, 2)
@@ -242,16 +249,22 @@ export class BattleMap {
   hit(pt) {
     const list = this.model?.visible || []
     let best = null,
+      ping = null,
+      pingRadius = 14 * this.markSize,
       nearest = 22 * this.markSize
     for (const p of list) {
       const q = this.pos(p),
         v = Math.hypot(pt.x - q.x, pt.y - q.y)
+      if (p.kind === 'ping' && v <= pingRadius) {
+        ping = p
+        pingRadius = v
+      }
       if (v <= nearest) {
         nearest = v
         best = p
       }
     }
-    return best
+    return ping || best
   }
   bind() {
     const c = this.canvas,
@@ -466,19 +479,25 @@ export class BattleMap {
     }
     if (a && b && s.line) link(a, b, s.accent)
     for (const p of visible) {
-      if (p === target) continue
+      if (p === target || p.kind === 'ping') continue
       const q = this.pos(p)
       marker(ctx, p, q.x, q.y, false, this.markSize)
     }
-    if (b) marker(ctx, target, b.x, b.y, true, this.markSize)
+    if (b && target.kind !== 'ping') marker(ctx, target, b.x, b.y, true, this.markSize)
     if (a && s.own) marker(ctx, me, a.x, a.y, false, this.markSize)
     const label = (u, v, m, color) => {
       let x = (u.x + v.x) / 2,
         y = (u.y + v.y) / 2
       if (Math.hypot(u.x - v.x, u.y - v.y) < 160) y = Math.min(u.y, v.y) - 43
-      chip(ctx, x, y, (estimated ? '≈ ' : '') + lengthText(m, s.auto), color)
+      chip(ctx, x, y, (estimated || target.estimated ? '≈ ' : '') + lengthText(m, s.auto), color)
     }
-    if (a && b && s.range) label(a, b, distance(me, target, d), s.accent)
+    if (a && b && s.range) label(a, b, distance(me, target, d), target.kind === 'ping' ? C.ping : s.accent)
+    for (const p of visible) {
+      if (p === target || p.kind !== 'ping') continue
+      const q = this.pos(p)
+      marker(ctx, p, q.x, q.y, false, this.markSize)
+    }
+    if (b && target.kind === 'ping') marker(ctx, target, b.x, b.y, true, this.markSize)
     ctx.restore()
     if (this.hover && !this.drag && onMap(this.point(this.hover))) {
       const p = this.hit(this.hover)
@@ -486,17 +505,17 @@ export class BattleMap {
         const point = this.point(this.hover)
         const where = sector(p || point, d)
         const label = p ? p.name : where === '—' ? '' : where
-        const detail =
-          me && s.cursor
-            ? (p ? 'До курсора ' : '') +
-              (estimated ? '≈ ' : '') +
-              lengthText(distance(me, point, d), s.auto)
-            : where === '—'
-              ? ''
-              : where
+        const ping = p?.kind === 'ping'
+        let detail = where === '—' ? '' : where
+        if (me && (s.cursor || ping)) {
+          detail =
+            (p && !ping ? 'До курсора ' : '') +
+            (estimated || p?.estimated ? '≈ ' : '') +
+            lengthText(distance(me, ping ? p : point, d), s.auto)
+        }
         const text = [label, detail].filter(Boolean).join('  ·  ')
         const y = this.hover.y < 60 ? this.hover.y + 38 : this.hover.y - 38
-        chip(ctx, this.hover.x, y, text, p ? '#ffffff' : s.accent, this.w)
+        chip(ctx, this.hover.x, y, text, ping ? C.ping : p ? '#ffffff' : s.accent, this.w)
       }
     }
     const meters = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000, 10000, 20000]

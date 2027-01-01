@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { detect } from './minimap.mjs'
+import { isPing } from './public/logic.js'
 
 const file = fileURLToPath(new URL('./native/WarLogicCapture.exe', import.meta.url))
 export class GameView {
@@ -161,18 +162,19 @@ export class ObjectiveLabels {
 export function markerSource(view, readMarkers = detect) {
   let pending = null
   const labels = new ObjectiveLabels()
-  return async function augment(result, enabled) {
+  return async function augment(result, enabled, includePings = false) {
     result.source = '8111'
     if (!enabled || !view) {
       result.minimapStatus = enabled ? 'unavailable' : 'off'
       return result
     }
     const info = result.info
+    const supplement = !!result.objects?.length
     if (
       !info?.valid ||
       !Array.isArray(info.grid_zero) ||
       !Array.isArray(info.grid_size) ||
-      result.objects?.length ||
+      (supplement && (!includePings || result.objects.some(isPing))) ||
       info.hud_type !== 1
     ) {
       result.minimapStatus = 'unused'
@@ -189,7 +191,12 @@ export function markerSource(view, readMarkers = detect) {
             return null
           }
           try {
-            return labels.update(readMarkers(frame, info), key, result.at, frame, info)
+            const rows = readMarkers(frame, info, supplement)
+            if (supplement) {
+              labels.seen = []
+              return rows.filter(isPing).map((p) => ({ ...p, estimated: true }))
+            }
+            return labels.update(rows, key, result.at, frame, info)
           } finally {
             frame.bytes.fill(0)
           }
@@ -198,6 +205,13 @@ export function markerSource(view, readMarkers = detect) {
       pending = { key, at: result.at, promise }
     }
     const markers = await pending.promise
+    // Keep the source and all track IDs stable as optical pings come and go.
+    // Never append to the array shared with other readers in the 8111 cache.
+    if (supplement) {
+      result.minimapStatus = 'pings'
+      if (markers?.length) result.objects = [...result.objects, ...markers]
+      return result
+    }
     result.minimapStatus = markers?.length ? 'active' : 'waiting'
     if (markers?.length) {
       result.source = 'minimap'

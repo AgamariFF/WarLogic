@@ -19,6 +19,7 @@ export function metric(title, text, symbol = '') {
 }
 const labels = { enemy: 'Противник', ally: 'Союзник', other: 'Объект' }
 export function badge(p) {
+  if (p.kind === 'ping') return '<span class="badge ping" aria-hidden="true">!</span>'
   const type = p.group
   const symbol = p.kind === 'zone' ? 'flag' : p.kind === 'base' ? 'pin' : p.kind
   return `<span class="badge ${type}">${icon(symbol, 22)}</span>`
@@ -56,8 +57,8 @@ export function inspector({ me, target: p, d, settings: s, air, estimated }, sam
   }
   const m = distance(me, p, d),
     formatted = lengthText(m, s.auto).split(' ')
-  const who = labels[p.group]
-  const fixed = ['zone', 'base'].includes(p.kind)
+  const who = p.kind === 'ping' ? 'Сигнал на карте' : labels[p.group]
+  const fixed = ['ping', 'zone', 'base'].includes(p.kind)
   const eta = s.eta && fixed && me?.speed >= 2 ? Math.round((m * 3.6) / me.speed) : null
   const details =
     (s.azimuth ? metric('Азимут', azimuth(bearing(me, p, d)), 'compass') : '') +
@@ -73,7 +74,7 @@ export function inspector({ me, target: p, d, settings: s, air, estimated }, sam
     </div>
     ${
       s.targetRange || s.graph
-        ? `<div class="measurement">${s.targetRange ? `<div><span>${air ? 'По карте' : 'Расстояние'}</span><strong>${estimated ? '≈ ' : ''}${formatted[0]} <small>${formatted[1] || ''}</small></strong></div>` : ''}
+        ? `<div class="measurement">${s.targetRange ? `<div><span>${air ? 'По карте' : 'Расстояние'}</span><strong>${estimated || p.estimated ? '≈ ' : ''}${formatted[0]} <small>${formatted[1] || ''}</small></strong></div>` : ''}
     ${s.graph ? spark(samples) : ''}</div>`
         : ''
     }
@@ -140,21 +141,30 @@ export function showFeed(data, demo, enabled, filter, baseline) {
 }
 export function telemetry(data, model, live) {
   const { d, me, demo } = model
+  const mixed = !demo && data?.minimapStatus === 'pings'
   $('dataMode').textContent = demo
     ? 'Демо-режим'
     : model.estimated
       ? 'Мини-карта · оценка'
-      : live?.minimapStatus === 'waiting'
-        ? 'Чтение мини-карты'
-        : live?.online
-          ? 'localhost:8111'
-          : 'Нет связи'
+      : mixed
+        ? '8111 и метки «!» по мини-карте'
+        : live?.minimapStatus === 'waiting'
+          ? 'Чтение мини-карты'
+          : live?.online
+            ? 'localhost:8111'
+            : 'Нет связи'
   fill(
     $('summary'),
     metric('Размер карты', d ? Math.round(d.w) + ' × ' + Math.round(d.h) + ' м' : '—') +
       metric('Шаг сетки', d?.gx ? Math.round(d.w * d.gx) + ' × ' + Math.round(d.h * d.gy) + ' м' : '—') +
       metric(
-        model.estimated ? 'Объекты мини-карты' : demo ? 'Объекты демо' : 'Объекты 8111',
+        model.estimated
+          ? 'Объекты мини-карты'
+          : demo
+            ? 'Объекты демо'
+            : mixed
+              ? 'Все объекты'
+              : 'Объекты 8111',
         data?.objects?.length ?? 'Нет данных',
       ) +
       metric('Позиция', !me ? 'Нет данных' : model.estimated ? 'Мини-карта · оценка' : 'Из карты'),
@@ -167,7 +177,11 @@ export function telemetry(data, model, live) {
   fill($('flightStats'), metrics.map((row) => metric(esc(row.label), esc(row.value))).join(''))
   const channels = [
     ['info', 'Карта', 'map_info.json'],
-    ['objects', 'Объекты', model.estimated ? 'мини-карта · оценка' : 'map_obj.json'],
+    [
+      'objects',
+      'Объекты',
+      model.estimated ? 'мини-карта · оценка' : mixed ? 'map_obj.json + мини-карта' : 'map_obj.json',
+    ],
     ['state', 'Состояние', 'state'],
     ['indicators', 'Приборы', 'indicators'],
     ['mission', 'Миссия', 'mission.json'],

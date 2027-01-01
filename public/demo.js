@@ -105,6 +105,7 @@ export function demo(t, air = false) {
       errors: [],
     }
   }
+  if (t % 14 >= 1 && t % 14 < 9) put('map_ping', 0.354, 0.423, 'yellow', 0, 'map_ping', '!')
   return {
     at: Math.round(t * 1000),
     online: true,
