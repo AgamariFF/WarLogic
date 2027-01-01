@@ -1,11 +1,14 @@
 import { minimap } from './preferences.js'
+import { activeAircraft, validAircraft, manualUnit } from './radio-height.js'
 export { hudDistance } from './hud-distance.js'
 
 const key = 'wl.hud'
 const limits = { x: [0, 100], y: [0, 100], scale: [60, 200], opacity: [30, 100] }
-const defaults = { enabled: false, x: 50, y: 78, scale: 100, opacity: 90 }
+const defaults = { enabled: false, agl: true, units: {}, x: 50, y: 78, scale: 100, opacity: 90 }
 function normalise(source) {
-  const result = { ...defaults, enabled: source?.enabled === true }
+  const units = Object.fromEntries(Object.entries(source?.units || {})
+    .filter(([id, unit]) => validAircraft(id) && manualUnit(unit)))
+  const result = { ...defaults, enabled: source?.enabled === true, agl: source?.agl !== false, units }
   for (const [name, [lo, hi]] of Object.entries(limits)) {
     const value = source?.[name]
     if (Number.isFinite(value)) result[name] = Math.max(lo, Math.min(hi, Math.round(value)))
@@ -20,6 +23,21 @@ function saved() {
   }
 }
 export const hud = { ...saved(), available: null, status: 'Проверка…' }
+export function hudUnit() {
+  return Object.hasOwn(hud.units, hud.aircraft) ? hud.units[hud.aircraft] : 'auto'
+}
+export function radioHint() {
+  if (!hud.air) return 'Включается в профиле «Авиация»'
+  if (!hud.agl) return 'Выключено для авиации'
+  if (!hud.aircraft) return 'Ожидание полёта'
+  if (!hud.hasRadio || hud.radio === 'noRadio') return 'Самолёт не передаёт радиовысоту'
+  if (hud.radio === 'unknownScale') return 'Шкала не распознана. Выберите единицы прибора.'
+  if (hud.radio === 'altitude') {
+    const unit = hud.scaleUnit === 'ft' ? 'футы' : 'метры'
+    return hudUnit() === 'auto' ? '≈ Автошкала · ' + unit + '. Сверьте с игрой.' : 'Прибор передаёт ' + unit
+  }
+  return 'Вывод в метрах · шкала хранится для этого самолёта'
+}
 const layout = () => ({ x: hud.x, y: hud.y, scale: hud.scale, opacity: hud.opacity })
 let connection,
   activeKey = '',
@@ -44,6 +62,7 @@ const states = {
 }
 function stop() {
   clearTimeout(timer)
+  hud.radio = null
   activeKey = ''
   connection?.abort()
   connection = null
@@ -71,7 +90,19 @@ async function listen(params) {
       buffer += value
       const rows = buffer.split('\n')
       buffer = rows.pop()
-      for (const row of rows) status(states[JSON.parse(row).state] || states.error)
+      for (const row of rows) {
+        const msg = JSON.parse(row)
+        const changed = hud.radio !== msg.radio || hud.scaleUnit !== msg.unit
+        hud.radio = msg.radio
+        hud.scaleUnit = msg.unit
+        const showing = msg.radio === 'altitude'
+        const text = showing
+          ? msg.state === 'active' ? 'Метка и высота над землёй' : 'Высота над землёй'
+          : msg.radio && !params.ping && msg.state === 'waiting'
+            ? 'Ожидание радиовысоты' : states[msg.state] || states.error
+        if (changed && text === hud.status) announce()
+        else status(text)
+      }
     }
   } catch {
     // The server may have restarted. Recheck its capabilities before retry.
@@ -86,13 +117,14 @@ async function listen(params) {
 }
 function sync() {
   if (leaving || typeof window === 'undefined') return
+  const useRadio = model?.air && hud.agl
   const paused = !hud.enabled
     ? 'Выключен'
     : !model
       ? 'Ожидание данных'
       : model.demo
         ? 'В демо HUD на паузе'
-        : model.settings?.ping === false
+        : model.settings?.ping === false && !useRadio
           ? 'Включите слой жёлтых меток'
           : null
   if (!hud.available || paused) {
@@ -101,6 +133,11 @@ function sync() {
     return
   }
   const params = { action: 'subscribe', ...layout(), minimap: minimap && !model?.air }
+  if (useRadio) {
+    const unit = hudUnit()
+    params.radio = { aircraft: unit === 'auto' ? '' : hud.aircraft, unit }
+    params.ping = model.settings?.ping !== false
+  }
   const nextKey = JSON.stringify(params)
   if (activeKey === nextKey) return
   stop()
@@ -127,8 +164,11 @@ async function check() {
     checking = false
   }
 }
-export function updateHud(current) {
+export function updateHud(current, frame) {
   model = current
+  hud.air = !!model?.air
+  hud.aircraft = hud.air && !model.demo ? activeAircraft(frame) : ''
+  hud.hasRadio = Number.isFinite(frame?.indicators?.radio_altitude)
   sync()
 }
 export function configureHud(changes) {
@@ -143,7 +183,9 @@ export function configureHud(changes) {
 export async function previewHud() {
   if (!hud.available) return false
   try {
-    const res = await post({ action: 'preview', ...layout() }, AbortSignal.timeout(3500))
+    const params = { action: 'preview', ...layout() }
+    if (hud.air && hud.agl) params.sample = model?.settings?.ping === false ? 'agl' : 'both'
+    const res = await post(params, AbortSignal.timeout(3500))
     if (res.ok) return (await res.json()).ok === true
   } catch {}
   return false

@@ -119,10 +119,11 @@ function telemetry(read, clock) {
     return { at, value: null }
   }
 
-  function sample(name, at) {
+  function sample(name, at, fast = false) {
     const current = cache.get(name)
-    if (current && (current.pending || at < current.until)) return current.promise
-    const entry = { pending: true, until: at + channels[name][2] }
+    const ttl = fast && (name === 'state' || name === 'indicators') ? 140 : channels[name][2]
+    if (current && (current.pending || at - current.at < ttl)) return current.promise
+    const entry = { pending: true, at }
     entry.promise = load(name, at).finally(() => {
       entry.pending = false
     })
@@ -130,13 +131,16 @@ function telemetry(read, clock) {
     return entry.promise
   }
 
-  async function snapshot(feed) {
+  async function snapshot(feed, fast = false) {
     const at = clock()
     const names = Object.keys(channels).filter((name) => feed || (name !== 'hud' && name !== 'chat'))
     const samples = Object.fromEntries(
-      await Promise.all(names.map(async (name) => [name, await sample(name, at)])),
+      await Promise.all(names.map(async (name) => [name, await sample(name, at, fast)])),
     )
-    const result = { at: samples.objects.at, hud: null, chat: null, errors: [] }
+    const result = {
+      at: samples.objects.at, stateAt: samples.state.at, indicatorsAt: samples.indicators.at,
+      hud: null, chat: null, errors: [],
+    }
     for (const name of names) {
       const { value, empty } = samples[name]
       result[name] = value
@@ -201,7 +205,7 @@ export function createWarLogicServer({ read = readGame, clock = Date.now, view =
   const augment = markerSource(view)
   const overlay = hudService(
     hud,
-    async (enabled) => augment(await game.snapshot(false), enabled, true, false),
+    async (enabled, fast) => augment(await game.snapshot(false, fast), enabled, true, false),
     clock,
   )
   const service = createServer(async (req, res) => {

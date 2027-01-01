@@ -72,6 +72,30 @@ test('Four long fields alone, one short strip or a 3:1 team split are insufficie
   assert.equal(matchEvent(unbalanced.frame, unbalanced.guide), null)
 })
 
+test('A complete 6+6 or 5+5 layout survives missing auxiliary pads, partial layouts do not', () => {
+  for (const n of [5, 6]) {
+    const entries = points().filter((p) => p.kind !== 'field')
+    for (const team of [1, 2]) {
+      for (let j = 0; j < n; j++) {
+        const z = (team === 1 ? -1 : 1) * (1100 + 1100 * j)
+        entries.push(strip(team, 'field', -5100, z, -3010, z))
+      }
+    }
+    const { frame, guide } = fixture(entries)
+    frame.objects = frame.objects.slice(2).reverse().map(reverse)
+    const match = matchEvent(frame, guide)
+    assert.equal(match?.runwaysOnly, true)
+    assert.equal(match.matched, n * 2)
+    assert.equal(match.enemyTeam, 2)
+    assert.equal(matchEvent(frame, guide, true).enemyTeam, 1)
+    const first = frame.objects[0]
+    for (const replacement of [[], [frame.objects[1]], [{ ...first, sx: first.sx + 0.01 }],
+      [{ ...first, color: 'blue' }], [first, first]]) {
+      assert.equal(matchEvent({ ...frame, objects: [...replacement, ...frame.objects.slice(1)] }, guide), null)
+    }
+  }
+})
+
 test('Additional matching strips are accepted with unrelated map objects in arbitrary order', () => {
   const entries = [
     ...points(),

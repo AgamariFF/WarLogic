@@ -2434,6 +2434,28 @@ dialog.hud-dialog {
   font-size: 12px;
   line-height: 1.4;
 }
+.hud-tag {
+  color: var(--mint);
+  font-size: 12px;
+  margin-left: 4px;
+}
+#hudUnitRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+#hudUnit {
+  background: #14232e;
+  color: var(--mint);
+  border: 1px solid var(--line);
+  font: inherit;
+  padding: 5px 10px;
+  border-radius: 7px;
+}
 #hudLayerHint {
   display: block;
   margin-bottom: 12px;
@@ -2458,12 +2480,31 @@ dialog.hud-dialog {
   cursor: crosshair;
 }
 #hudSample {
+  --half-width: 2.5em;
+  --half-height: 1em;
   position: absolute;
+  width: calc(2 * var(--half-width));
+  height: calc(2 * var(--half-height));
+  left: clamp(var(--half-width), var(--x), 100% - var(--half-width));
+  top: clamp(var(--half-height), var(--y), 100% - var(--half-height));
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 0.16em;
+  font-size: calc(clamp(13px, 4cqw, 16px) * var(--size));
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: grab;
+}
+#hudSample.with-radio {
+  --half-width: 3.45em;
+}
+#hudSample.with-both {
+  --half-height: 2.08em;
+}
+#hudSample > span {
   width: 5em;
   height: 2em;
-  left: clamp(2.5em, var(--x), 100% - 2.5em);
-  top: clamp(1em, var(--y), 100% - 1em);
-  transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
   color: var(--ping);
@@ -2471,10 +2512,11 @@ dialog.hud-dialog {
   border: max(1px, 0.07em) solid #e8bd49;
   border-radius: 0.38em;
   box-shadow: 0 2px 6px #0005;
-  font-size: calc(clamp(13px, 4cqw, 16px) * var(--size));
-  font-weight: 800;
-  white-space: nowrap;
-  cursor: grab;
+}
+#hudSample > #hudSampleHeight {
+  width: 6.9em;
+  color: var(--mint);
+  border-color: #54cdbd;
 }
 #hudScreen:active,
 #hudScreen:active #hudSample {

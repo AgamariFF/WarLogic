@@ -1,4 +1,4 @@
-import { hud, configureHud, previewHud } from './hud.js'
+import { hud, configureHud, previewHud, hudUnit, radioHint } from './hud.js'
 import { settings } from './preferences.js'
 import { $, fill } from './panels.js'
 import { icon } from './icons.js'
@@ -16,7 +16,22 @@ const slider = ([key, name, min, max]) => `<label>
 
 export function syncHudLayer() {
   const hint = $('hudLayerHint')
-  if (hint) hint.hidden = settings.ping
+  if (!hint) return
+  const radio = hud.air && hud.agl
+  hint.hidden = settings.ping || radio
+  $('hudRadioRow').hidden = !hud.air
+  $('hudAgl').checked = hud.agl
+  $('hudAgl').disabled = hud.available === false && !hud.agl
+  const label = $('hudAglHint')
+  const message = radioHint()
+  if (label.textContent !== message) label.textContent = message
+  $('hudUnitRow').hidden = !(radio && hud.aircraft && hud.hasRadio)
+  const unit = $('hudUnit')
+  if (unit.value !== hudUnit()) unit.value = hudUnit()
+  $('hudSampleHeight').hidden = !radio
+  $('hudSampleDistance').hidden = radio && !settings.ping
+  $('hudSample').classList.toggle('with-radio', !!radio)
+  $('hudSample').classList.toggle('with-both', !!radio && settings.ping)
 }
 
 function sync() {
@@ -89,9 +104,18 @@ export function showHudPanel() {
       <span>Показывать поверх игры<small id="hudStatus" role="status"></small></span>
       <input type="checkbox" data-hud="enabled" id="hudEnabled" aria-label="Показывать поверх игры" aria-describedby="hudStatus">
     </label>
+    <label class="check" id="hudRadioRow" hidden>
+      <span>Высота над землёй <b class="hud-tag">AGL</b><small id="hudAglHint"></small></span>
+      <input type="checkbox" data-hud="agl" id="hudAgl" aria-label="Высота над землёй" aria-describedby="hudAglHint">
+    </label>
+    <label id="hudUnitRow" hidden>Шкала прибора этого самолёта
+      <select id="hudUnit" aria-label="Шкала прибора этого самолёта">
+        <option value="auto">Авто</option><option value="m">Метры</option><option value="ft">Футы</option>
+      </select>
+    </label>
     <small id="hudLayerHint" hidden>В меню «Слои» включите жёлтые метки «!» для текущего профиля.</small>
     <div id="hudScreen" aria-hidden="true">
-      <span id="hudSample">≈ 455 м</span>
+      <span id="hudSample"><span id="hudSampleDistance">≈ 455 м</span><span id="hudSampleHeight" hidden>AGL ≈ 82 м</span></span>
     </div>
     <div class="hud-tools">
       <small>Перетащите плашку на схеме</small>
@@ -102,13 +126,15 @@ export function showHudPanel() {
       ${icon('eye', 19)}Проверить на экране
     </button>
     <small id="hudFeedback" role="status">Пример на 3 секунды, даже вне игры</small>
-    <p>HUD показывает только расстояние до ближайшей видимой метки «!». Оставьте вкладку WarLogic открытой. Запустите War Thunder в оконном или безрамочном режиме на основном мониторе.</p>
+    <p>Жёлтым показана дальность до ближайшей «!». Бирюзовым в авиации — радиовысота, если её передаёт игра. Оставьте вкладку открытой. В игре нужен оконный или безрамочный режим на основном мониторе.</p>
   </div>`,
   )
   sync()
   $('hudPanel').addEventListener('input', ({ target }) => {
     const key = target.dataset.hud
-    if (key) change({ [key]: key === 'enabled' ? target.checked : target.valueAsNumber })
+    if (key) change({ [key]: target.type === 'checkbox' ? target.checked : target.valueAsNumber })
+    if (target.id === 'hudUnit' && hud.aircraft)
+      change({ units: { ...hud.units, [hud.aircraft]: target.value } })
   })
   const screen = $('hudScreen')
   let drag

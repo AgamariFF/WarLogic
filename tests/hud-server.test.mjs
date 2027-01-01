@@ -48,7 +48,7 @@ async function start(t) {
     read: async (path) => {
       game.requests++
       return Buffer.from(
-        JSON.stringify(path === '/map_info.json' ? info : path === '/map_obj.json' ? game.objects : {}),
+        JSON.stringify(path === '/map_info.json' ? info : path === '/map_obj.json' ? game.objects : game[path] ?? {}),
       )
     },
   })
@@ -114,6 +114,31 @@ test('HUD keeps sampling independently until disconnection and never displays an
   await delay(360)
   assert.equal(game.pixels, 0)
   assert.equal(lines.length, n)
+})
+
+test('Live radio data never comes from HTTP input and drops independently of the yellow marker', async (t) => {
+  const { game, waitFor, send } = await start(t)
+  const radio = { aircraft: '', unit: 'auto' }
+  const params = { ...subscription, radio, ping: true }
+  for (const extra of [
+    { meters: 92 }, { radio: { ...radio, value: 92 } }, { minimap: true },
+    { radio: { unit: 'ft', aircraft: '' } }, { radio: { unit: 'km', aircraft: 'jet' } },
+  ]) assert.equal((await send({ ...params, ...extra })).status, 400)
+  game.objects = [{ ...player, type: 'aircraft' }, signal]
+  game['/state'] = { valid: true, 'H, m': 250 }
+  game['/indicators'] = { valid: true, army: 'air', type: 'jet', altitude_min: 250, altitude_10k: 250,
+    radio_altitude: 82 }
+  const ctl = new AbortController()
+  assert.equal((await send(params, {}, ctl.signal)).status, 200)
+  await waitFor('both 500 0 50 78 110 84 82 1')
+  delete game['/indicators'].radio_altitude
+  await waitFor('show 500 0 50 78 110 84')
+  game.objects.pop()
+  await waitFor('hide')
+  game['/indicators'].radio_altitude = 97
+  await waitFor('agl 97 1 50 78 110 84')
+  ctl.abort()
+  await waitFor('hide')
 })
 
 test('Unavailable drivers do not start subscriptions', async (t) => {

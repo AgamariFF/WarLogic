@@ -431,7 +431,7 @@ function render() {
   model.event = eligible ? matchEvent(data, guide, settings.swap) : null
   model.referencePoints = filterReferences(model.event, settings)
   updateGuide()
-  updateHud(model)
+  updateHud(model, data)
   if (activeModal === 'hud') syncHudLayer()
   const { d, me, target, demo: isDemo } = model
   layout()
@@ -599,7 +599,7 @@ function dialog(type) {
     source: 'Источник данных',
     help: 'Как пользоваться картой',
     settings: 'Настройки',
-    hud: 'HUD · Дальность до «!»',
+    hud: 'HUD · Поверх игры',
     profile: 'Профиль техники',
   }[type]
   const html = (s) => fill($('content'), s)

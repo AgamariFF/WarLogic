@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dimensions, isPing, isVisibleMarker } from './public/logic.js'
 import { hudDistance } from './public/hud-distance.js'
+import { manualUnit, radioHeight, validAircraft } from './public/radio-height.js'
 
 const exe = fileURLToPath(new URL('./native/WarLogicHUD.exe', import.meta.url))
 const exact = (v, keys) =>
@@ -19,6 +20,12 @@ const layout = (p) =>
 export function hudLine(p) {
   if (p?.action === 'hide' && exact(p, ['action'])) return 'hide'
   const preview = p?.action === 'preview'
+  if (preview && exact(p, ['action', ...position, 'sample']) && layout(p)) {
+    const args = position.map((k) => p[k])
+    if (p.sample === 'agl') return ['testagl', 82, 1, ...args].join(' ')
+    if (p.sample === 'both') return ['testboth', 455, 1, ...args, 82, 1].join(' ')
+    return null
+  }
   if (!preview && p?.action !== 'show') return null
   if (!exact(p, ['action', ...position, ...(preview ? [] : ['meters', 'approx'])]) || !layout(p))
     return null
@@ -33,6 +40,21 @@ export function hudLine(p) {
     p.opacity,
   ].join(' ')
 }
+
+export function liveLine(placement, ping, agl) {
+  if (!exact(placement, position) || !layout(placement)) return 'hide'
+  const signal = ping && hudLine({ action: 'show', ...placement, ...ping })
+  if (agl?.status !== 'altitude' || !range(agl.meters, 0, 9999) || typeof agl.approx !== 'boolean')
+    return signal || 'hide'
+  const height = [agl.meters, Number(agl.approx)]
+  return signal
+    ? ['both', ...signal.split(' ').slice(1), ...height].join(' ')
+    : ['agl', ...height, ...position.map((k) => placement[k])].join(' ')
+}
+
+const validRadioConfig = (p) =>
+  exact(p, ['aircraft', 'unit']) &&
+  ((p.aircraft === '' && p.unit === 'auto') || (validAircraft(p.aircraft) && manualUnit(p.unit)))
 
 export function distanceFromSnapshot(snapshot, now = Date.now()) {
   if (!snapshot?.online || !Array.isArray(snapshot.objects)) return null
@@ -117,17 +139,20 @@ export function hudService(driver, snapshot, clock = Date.now) {
     running = true
     let next = 260
     try {
-      const frame = await snapshot(client.minimap)
+      const frame = await snapshot(client.minimap, !!client.radio)
       if (client !== current()) {
         next = 0
         return
       }
       if (!frame?.info?.valid) next = 950
-      const reading = distanceFromSnapshot(frame, clock())
+      else if (client.radio) next = 155
+      const now = clock()
+      const reading = client.ping && distanceFromSnapshot(frame, now)
+      const agl = client.radio && radioHeight(frame, client.radio, now, client.scaleCache)
       if (clock() >= previewUntil) {
-        const command = reading ? hudLine({ action: 'show', ...client.layout, ...reading }) : 'hide'
+        const command = liveLine(client.layout, reading, agl)
         const ok = driver.write(command)
-        client.notify(!ok ? 'error' : reading ? 'active' : 'waiting')
+        client.notify(!ok ? 'error' : reading ? 'active' : 'waiting', agl || null)
       }
     } catch {
       if (client === current()) {
@@ -181,8 +206,11 @@ export function hudService(driver, snapshot, clock = Date.now) {
     }
     // The only visible sample permitted from HTTP is the built-in preview.
     // Live distances are computed from local telemetry, never supplied by a page.
+    const base = ['action', ...position, 'minimap']
+    const withRadio = exact(input, [...base, 'radio', 'ping']) &&
+      validRadioConfig(input.radio) && typeof input.ping === 'boolean' && input.minimap === false
     if (
-      !exact(input, ['action', ...position, 'minimap']) ||
+      !(exact(input, base) || withRadio) ||
       input.action !== 'subscribe' ||
       !layout(input) ||
       typeof input.minimap !== 'boolean'
@@ -201,16 +229,20 @@ export function hudService(driver, snapshot, clock = Date.now) {
       sent = 0
     const client = {
       minimap: input.minimap,
+      ping: !withRadio || input.ping,
+      radio: withRadio && input.radio,
+      scaleCache: {},
       layout: Object.fromEntries(position.map((k) => [k, input[k]])),
-      notify(state) {
+      notify(state, agl) {
         if (res.destroyed || res.writableEnded) return
-        if (state !== last || clock() - sent >= 4000) {
+        const message = JSON.stringify({ state, radio: agl?.status, unit: agl?.unit })
+        if (message !== last || clock() - sent >= 4000) {
           if (res.writableLength > 1024) {
             res.destroy()
             return
           }
-          res.write(JSON.stringify({ state }) + '\n')
-          last = state
+          res.write(message + '\n')
+          last = message
           sent = clock()
         }
       },

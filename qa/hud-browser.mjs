@@ -19,6 +19,8 @@ const hud = {
   close() {},
 }
 const frame = demo(0)
+const instruments = {}
+const state = {}
 const objects = frame.objects.filter((p) => p.type !== 'map_ping')
 const marker = { type: 'map_ping', icon: 'map_ping', x: 0.38, y: 0.523, estimated: true }
 const server = createWarLogicServer({
@@ -30,6 +32,8 @@ const server = createWarLogicServer({
           '/map_obj.json': objects,
           '/map_info.json': frame.info,
           '/mission.json': frame.mission,
+          '/indicators': instruments,
+          '/state': state,
         }[path] ?? {},
       ),
     ),
@@ -100,6 +104,37 @@ try {
   }
   objects.push(marker)
   await waitLine('show 560 1 50 78 100 90')
+  const player = objects.find((p) => p.icon === 'Player')
+  const initial = player.type
+  player.type = 'aircraft'
+  Object.assign(instruments, { valid: true, army: 'air', type: 'test_air', radio_altitude: 82,
+    altitude_min: 300, altitude_10k: 300 })
+  Object.assign(state, { valid: true, 'H, m': 300, 'IAS, km/h': 425 })
+  await waitLine('both 560 1 50 78 100 90 82 1')
+  await click('#hudButton')
+  assert.equal(await page.isChecked('#hudAgl'), true)
+  await page.locator('#hudUnit').selectOption('ft')
+  await waitLine('both 560 1 50 78 100 90 25 0')
+  await click('#hudAgl')
+  await waitLine('show 560 1 50 78 100 90')
+  await click('#hudAgl')
+  await waitLine('both 560 1 50 78 100 90 25 0')
+  await close()
+  await action('layers')
+  await click('[data-setting=ping]')
+  await waitLine('agl 25 0 50 78 100 90')
+  delete instruments.radio_altitude
+  await waitLine('hide')
+  await click('[data-setting=ping]')
+  await action('layers')
+  await waitLine('show 560 1 50 78 100 90')
+  await click('#hudButton')
+  await page.locator('#hudAglHint').filter({hasText: 'не передаёт'}).waitFor()
+  await close()
+  player.type = initial
+  instruments.valid = state.valid = false
+  await page.reload({waitUntil: 'domcontentloaded'})
+  await ready()
   await click('#mode')
   await click('#dialog [data-action=demo]')
   await waitLine('hide')
@@ -109,7 +144,7 @@ try {
   await click('#hudPreview')
   await waitLine('preview 455 1 50 78 100 90')
   assert.deepEqual(errors, [])
-  console.log('HUD OK: marker only, settings, reload, layers, background, disappearance, demo, preview')
+  console.log('HUD OK: marker, AGL, missing data, units, settings, reload, layers, background, demo, preview')
 } finally {
   server.close()
   server.closeAllConnections()

@@ -117,11 +117,18 @@ function examine(map, lines, info, d) {
     if (opposite === enemyTeam) pads++
     else changed.add(point)
   }
-  if (pads < 2) return null
   const major = lines.filter((f) => f.length > 1000)
+  // In some matches the client sends only the full set of long runways.
+  // Require every reference strip, every observed major runway and both sides
+  // to agree before accepting this alternate signature without support pads.
+  const fieldCount = map.points.filter((p) => p.kind === 'field').length
+  const complete = teams[1] >= 5 && teams[2] >= 5 &&
+    teams[1] + teams[2] === fieldCount && major.length === fieldCount
+  if (pads < 2 && !complete) return null
   if (teams[1] + teams[2] < major.length * 0.75) return null
   return {
     id: map.id,
+    runwaysOnly: pads < 2,
     enemyTeam,
     matched: matched.size,
     points: points.filter((p) => p.team === enemyTeam && !changed.has(p)),
