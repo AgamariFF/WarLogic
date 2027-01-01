@@ -2115,3 +2115,233 @@ dialog.custom {
     letter-spacing: -0.2px;
   }
 }
+
+/* The HUD control stays beside the tabs on phones. */
+#hudButton {
+  flex: none;
+  gap: 7px;
+  min-height: 32px;
+  padding-inline: 10px;
+  border: 1px solid #344350;
+  font-size: 12px;
+  color: #c0ccd8;
+  letter-spacing: 0.3px;
+}
+#hudButton .led {
+  border: 1.5px solid currentColor;
+  background: transparent;
+  box-shadow: none;
+}
+#hudButton[data-enabled='true'] {
+  color: var(--ping);
+  background: #332e1b;
+  border-color: #796630;
+}
+#hudButton[data-enabled='true'] .led {
+  background: currentColor;
+  box-shadow: 0 0 7px #ffdb4d66;
+}
+#hudButton[data-unavailable='true'] {
+  color: var(--muted);
+  background: transparent;
+  border-style: dashed;
+}
+#hudButton:hover {
+  border-color: currentColor;
+}
+#mode .led {
+  flex: none;
+}
+@media (min-width: 761px) {
+  header {
+    gap: clamp(10px, 1.6vw, 30px);
+  }
+  #hudButton {
+    margin-left: auto;
+  }
+  .actions {
+    margin-left: 0;
+  }
+}
+@media (min-width: 761px) and (max-width: 1210px) {
+  nav button {
+    padding-inline: 8px;
+  }
+  #hudButton {
+    padding-inline: 7px;
+    gap: 5px;
+  }
+}
+@media (min-width: 1021px) and (max-width: 1100px) {
+  header {
+    gap: 10px;
+  }
+  nav button {
+    gap: 6px;
+  }
+  .actions {
+    gap: 2px;
+  }
+}
+@media (max-width: 760px) {
+  nav {
+    flex: 1 1 calc(100% - 64px);
+  }
+  #hudButton {
+    order: 4;
+    align-self: center;
+    margin-left: 6px;
+    padding-inline: 7px;
+    gap: 5px;
+    font-size: 11px;
+    min-height: 30px;
+  }
+}
+@media (min-width: 550px) and (max-width: 760px) {
+  .actions #mode {
+    max-width: 230px;
+  }
+}
+@media (max-width: 450px) {
+  nav button svg {
+    display: none;
+  }
+}
+
+dialog.hud-dialog {
+  width: 480px;
+  max-height: calc(100dvh - 24px);
+  padding: 17px 24px 20px;
+  overflow: auto;
+}
+.hud-dialog #content {
+  margin-top: 8px;
+}
+#hudPanel .check {
+  border-top: 1px solid var(--line);
+  padding-block: 12px;
+  font-size: 15px;
+}
+#hudStatus {
+  font-size: 12px;
+  line-height: 1.4;
+}
+#hudLayerHint {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--gold);
+}
+#hudScreen {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  max-height: 32dvh;
+  min-height: 136px;
+  width: 100%;
+  background:
+    linear-gradient(#adc7e00d 1px, transparent 1px) center / 100% 16.6667%,
+    linear-gradient(90deg, #adc7e00d 1px, transparent 1px) center / 10% 100%,
+    radial-gradient(ellipse at center, #182735, #0a1017);
+  border: 1px solid #354450;
+  border-radius: 10px;
+  box-shadow: inset 0 0 24px #02081166;
+  user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+}
+#hudSample {
+  position: absolute;
+  width: 5em;
+  height: 2em;
+  left: clamp(2.5em, var(--x), 100% - 2.5em);
+  top: clamp(1em, var(--y), 100% - 1em);
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  color: var(--ping);
+  background: #0c131b;
+  border: max(1px, 0.07em) solid #e8bd49;
+  border-radius: 0.38em;
+  box-shadow: 0 2px 6px #0005;
+  font-size: calc(clamp(13px, 4cqw, 16px) * var(--size));
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: grab;
+}
+#hudScreen:active,
+#hudScreen:active #hudSample {
+  cursor: grabbing;
+}
+.hud-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 3px 0 10px;
+}
+.hud-tools button {
+  color: var(--mint);
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px;
+}
+.hud-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 22px;
+}
+.hud-controls label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 13px;
+  gap: 2px;
+  align-items: baseline;
+}
+.hud-controls output {
+  color: var(--mint);
+}
+.hud-controls input {
+  grid-column: 1 / -1;
+  margin: 0;
+  height: 24px;
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--mint);
+  cursor: pointer;
+}
+#hudFeedback {
+  display: block;
+  text-align: center;
+  margin-top: 5px;
+}
+#content #hudPanel p {
+  font-size: 12px;
+  line-height: 1.55;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+@media (max-width: 455px) {
+  dialog.hud-dialog {
+    padding: 12px 15px 16px;
+    max-width: calc(100% - 16px);
+  }
+  .hud-dialog h2 {
+    font-size: 18px;
+  }
+  .hud-controls {
+    column-gap: 12px;
+  }
+  .hud-controls label {
+    font-size: 12px;
+  }
+}
+@media (max-width: 385px) {
+  .hud-controls label {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .hud-tools button {
+    flex: none;
+    max-width: 120px;
+  }
+}

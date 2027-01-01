@@ -7,6 +7,7 @@ Thumbs.db
 *.zip
 *.exe
 !native/WarLogicCapture.exe
+!native/WarLogicHUD.exe
 *.obj
 *.pdb
 *.local

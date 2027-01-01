@@ -84,6 +84,27 @@ test('Readers share one sample. The buffer is cleared and no image appears in JS
   assert.ok(bytes.every((x) => x === 0))
   assert.ok(!JSON.stringify(a).includes('bytes'))
 })
+test('HUD and map share a slow sample across distinct telemetry timestamps', async () => {
+  const bytes = Buffer.alloc(64, 7)
+  let samples = 0
+  const augment = markerSource(
+    {
+      sample: async () => {
+        samples++
+        return { bytes }
+      },
+    },
+    (frame) => (frame.bytes[0] ? [{ icon: 'map_ping', x: 0.3, y: 0.1 }] : []),
+  )
+  const read = (at) => augment({ ...snapshot(at), objects: [{ icon: 'Player' }] }, true, true)
+  const [first, second] = await Promise.all([read(1000), read(1230)])
+  assert.equal(samples, 1)
+  assert.equal(first.objects.length, 2)
+  assert.deepEqual(first.objects, second.objects)
+  assert.ok(bytes.every((x) => x === 0))
+  assert.equal((await read(1520)).objects.length, 1)
+  assert.equal(samples, 2)
+})
 test('Dropped frames do not reuse old markers. Exceptions clear pixels', async () => {
   const bytes = Buffer.alloc(8, 3)
   let i = 0

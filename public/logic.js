@@ -101,9 +101,11 @@ export function affiliation(item, swap = false) {
   if (g > r * 1.15 && g > b * 1.15) return 'ally'
   return 'other'
 }
+export const isVisibleMarker = (item) =>
+  onMap(item) && !item.hidden && item.visible !== false && !item.lastSeen
 export function isPing(item) {
   return (
-    onMap(item) &&
+    isVisibleMarker(item) &&
     [item.icon, item.type].some((value) =>
       /^(?:map[_ -]?ping|ping|attention|attention[_ -]?to[_ -]?(?:the[_ -]?)?map|exclamation[_ -]?mark|!)$/i.test(
         String(value || ''),
@@ -112,7 +114,7 @@ export function isPing(item) {
   )
 }
 export function identify(item, swap) {
-  if (!onMap(item)) return null
+  if (!isVisibleMarker(item)) return null
   if (item.icon === 'Player') return { group: 'player', kind: 'player', name: 'Вы' }
   if (isPing(item))
     return {

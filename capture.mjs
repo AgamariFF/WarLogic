@@ -182,9 +182,13 @@ export function markerSource(view, readMarkers = detect) {
       labels.seen = []
       return result
     }
-    const key = JSON.stringify(info)
-    if (!pending || pending.key !== key || pending.at !== result.at) {
-      const promise = view
+    // A delayed capture can span two telemetry updates. Share its analysis
+    // between the map and HUD, never let two readers erase the same pixels.
+    const key = JSON.stringify([info, supplement])
+    while (pending?.busy && pending.key !== key) await pending.promise
+    if (!pending || pending.key !== key || (!pending.busy && pending.at !== result.at)) {
+      const task = { key, at: result.at, busy: true }
+      task.promise = view
         .sample()
         .then((frame) => {
           if (!frame) {
@@ -207,7 +211,10 @@ export function markerSource(view, readMarkers = detect) {
           }
         })
         .catch(() => null)
-      pending = { key, at: result.at, promise }
+        .finally(() => {
+          task.busy = false
+        })
+      pending = task
     }
     const markers = await pending.promise
     // Keep the source and all track IDs stable as optical pings come and go.

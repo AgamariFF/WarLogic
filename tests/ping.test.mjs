@@ -17,6 +17,16 @@ const info = {
   grid_steps: [225, 225],
 }
 const bounds = dimensions(info)
+test('Hidden and stale pings are excluded from the map as well as the HUD', () => {
+  const ping = { type: 'map_ping', icon: 'map_ping', x: 0.3, y: 0.6 }
+  const rows = new Tracks().update(
+    [ping, { ...ping, hidden: true }, { ...ping, visible: false }, { ...ping, lastSeen: true }],
+    1000,
+    bounds,
+  )
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].kind, 'ping')
+})
 const size = 324,
   side = 432,
   offset = 94,

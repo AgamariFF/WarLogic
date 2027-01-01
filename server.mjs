@@ -4,6 +4,7 @@ import { extname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { GameView, markerSource } from './capture.mjs'
+import { WindowsHud, hudService } from './hud.mjs'
 import { existsSync } from 'node:fs'
 
 const HOST = '127.0.0.1'
@@ -195,9 +196,14 @@ async function staticFile(path) {
   }
 }
 
-export function createWarLogicServer({ read = readGame, clock = Date.now, view = null } = {}) {
+export function createWarLogicServer({ read = readGame, clock = Date.now, view = null, hud = null } = {}) {
   const game = telemetry(read, clock)
   const augment = markerSource(view)
+  const overlay = hudService(
+    hud,
+    async (enabled) => augment(await game.snapshot(false), enabled, true, false),
+    clock,
+  )
   const service = createServer(async (req, res) => {
     const send = (status, type = 'text/plain', bytes = '') => {
       res.writeHead(status, {
@@ -223,10 +229,12 @@ export function createWarLogicServer({ read = readGame, clock = Date.now, view =
       (!openPage && site !== undefined && !['same-origin', 'none'].includes(site))
     )
       return send(403)
-    if (req.method !== 'GET' && req.method !== 'HEAD') return send(405)
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !(req.method === 'POST' && req.url === '/api/hud'))
+      return send(405)
     if (!req.url.startsWith('/') || req.url.startsWith('//')) return send(400)
     const [path, query] = req.url.split(/\?(.*)/s)
     try {
+      if (req.url === '/api/hud') return await overlay.request(req, res, send, json)
       if (path === '/api/health') return json({ app: 'WarLogic' })
       if (path === '/api/snapshot') {
         const options = new URLSearchParams(query)
@@ -261,7 +269,16 @@ export function createWarLogicServer({ read = readGame, clock = Date.now, view =
       return send(500)
     }
   })
-  service.once('close', () => view?.stop())
+  // End long-lived HUD subscriptions before waiting for HTTP shutdown.
+  const close = service.close.bind(service)
+  service.close = (...args) => {
+    overlay.close()
+    return close(...args)
+  }
+  service.once('close', () => {
+    overlay.close()
+    view?.stop()
+  })
   return service
 }
 
@@ -286,7 +303,7 @@ async function start() {
     allowCapture && existsSync(new URL('./native/WarLogicCapture.exe', import.meta.url))
       ? new GameView()
       : null
-  const server = createWarLogicServer({ view })
+  const server = createWarLogicServer({ view, hud: new WindowsHud() })
   if (view) console.log('При отсутствии координат включено локальное чтение мини-карты окна War Thunder.')
   else if (allowCapture) console.log('Модуль мини-карты не собран. Используется только localhost:8111.')
   try {

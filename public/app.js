@@ -15,6 +15,8 @@ import {
   setMinimap,
 } from './preferences.js'
 import { AutoSelection, objectiveRows } from './selection.js'
+import { updateHud } from './hud.js'
+import { showHudPanel, syncHudLayer, checkHud, resetHudPosition } from './hud-panel.js'
 import { BattleMap } from './map.js'
 import { dimensions, distance, sector, lengthText, bearing, heading, azimuth, Tracks } from './logic.js'
 import { icon, esc } from './icons.js'
@@ -353,6 +355,8 @@ function objectiveOrder({ p: a }, { p: b }) {
 }
 function render() {
   updateSelection()
+  updateHud(model)
+  if (activeModal === 'hud') syncHudLayer()
   const { d, me, target, demo: isDemo } = model
   layout()
   const scan = scanState()
@@ -499,10 +503,12 @@ function drawSettings() {
 function dialog(type) {
   activeModal = type
   $('dialog').classList.toggle('custom', type === 'settings')
+  $('dialog').classList.toggle('hud-dialog', type === 'hud')
   $('modalTitle').textContent = {
     source: 'Источник данных',
     help: 'Как пользоваться картой',
     settings: 'Настройки',
+    hud: 'HUD · Дальность до «!»',
     profile: 'Профиль техники',
   }[type]
   const html = (s) => fill($('content'), s)
@@ -519,6 +525,7 @@ function dialog(type) {
   }
   if (type === 'source') sourceContent()
   if (type === 'settings') drawSettings()
+  if (type === 'hud') showHudPanel()
   if (type === 'help')
     html(`<h3>Как выбирается цель</h3>
     <p>WarLogic автоматически находит ближайшего видимого противника текущего профиля. Один щелчок по объекту на карте или в списке закрепляет выбор. Если объект пропадёт, автовыбор возобновится.</p>
@@ -570,11 +577,16 @@ function action(id) {
         document.documentElement.requestFullscreen?.().catch(() => notice('Полноэкранный режим недоступен'))
       break
     case 'source':
+    case 'hud':
     case 'settings':
     case 'help':
     case 'profile':
       dialog(id)
       break
+    case 'hud-preview':
+      return checkHud()
+    case 'hud-reset':
+      return resetHudPosition()
     case 'close':
       $('dialog').close()
       break
@@ -686,6 +698,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   const input = e.target,
     k = input.dataset.setting
+  if (input.dataset.hud) return
   if (input.dataset.global === 'minimap') {
     setMinimap(input.checked)
     if (!minimap && live) {

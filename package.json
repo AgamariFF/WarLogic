@@ -1,6 +1,6 @@
 {
   "name": "warlogic",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "description": "Автоматическая локальная карта танковых и воздушных боёв War Thunder",
   "type": "module",
