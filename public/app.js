@@ -3,6 +3,7 @@ import { flightDemo } from './flight.js'
 import { FlightStatus } from './air-status.js'
 import { airObjects, friendlyRunways, mapLabel } from './air-map.js'
 import { flightPanel } from './flight-panel.js'
+import { locations, matchEvent, filterReferences } from './escalation.js'
 import {
   profiles,
   profile,
@@ -42,6 +43,45 @@ const groups = ['enemy', 'ally', 'other']
 const groupNames = { enemy: 'Противники', ally: 'Союзники', other: 'Объекты' }
 const selection = new AutoSelection()
 const model = { settings, visible: [], trail: [], d: null, demo: false, locked: false, estimated: false }
+let guide,
+  loadingGuide = false,
+  nextGuideCheck = 0
+async function loadGuide() {
+  if (guide || loadingGuide || Date.now() < nextGuideCheck) return
+  loadingGuide = true
+  try {
+    const res = await fetch('/local/escalation.json', {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!res.ok || Number(res.headers.get('content-length')) > 250000) throw new Error()
+    const result = await res.json()
+    if (result?.version === 1 && Array.isArray(result.maps) && result.maps.length) guide = result
+  } catch {
+    // Optional, local-only data. A fresh install need not have this file.
+  } finally {
+    loadingGuide = false
+    nextGuideCheck = Date.now() + 30000
+  }
+  updateGuide()
+  if (guide && model.air) render()
+}
+function guideStatus() {
+  if (!guide)
+    return loadingGuide
+      ? 'Проверка справочника…'
+      : 'Нет локального справочника. Запустите WarLogic-Event.cmd для загрузки.'
+  if (!settings.escalation) return 'Справочный слой выключен.'
+  if (model.demo) return 'В деморежиме справочный слой отключён.'
+  if (!model.event) return model.d ? 'Расстановка события не подтверждена.' : 'Ожидание воздушного боя.'
+  return `${locations[model.event.id]} · Совпадений ${model.event.matched} · Точек ${model.referencePoints.length}`
+}
+function updateGuide() {
+  for (const id of ['guideInfo', 'guideLayerInfo']) {
+    const el = $(id)
+    if (el && el.textContent !== guideStatus()) el.textContent = guideStatus()
+  }
+}
 let data = null,
   live = null,
   page = 'battle',
@@ -386,6 +426,11 @@ function render() {
       : []
   model.nearestRunway = model.me ? fields[0] : null
   model.runways = settings.airRunways ? fields : []
+  const eligible = model.air && !model.demo && settings.escalation
+  if (eligible) loadGuide()
+  model.event = eligible ? matchEvent(data, guide, settings.swap) : null
+  model.referencePoints = filterReferences(model.event, settings)
+  updateGuide()
   updateHud(model)
   if (activeModal === 'hud') syncHudLayer()
   const { d, me, target, demo: isDemo } = model
@@ -398,12 +443,18 @@ function render() {
     : scanning
       ? scanMessages[scan]
       : d
-        ? 'В бою'
+        ? model.event
+          ? 'Эскалация'
+          : 'В бою'
         : live?.online
           ? 'В ангаре'
           : 'Нет связи'
   $('mode').setAttribute('aria-label', 'Источник данных · ' + $('modeName').textContent)
-  $('mode').title = scan === 'scouts' ? scoutHint : 'Источник данных'
+  $('mode').title = model.event
+    ? 'Ядерная эскалация · ' + guideStatus()
+    : scan === 'scouts'
+      ? scoutHint
+      : 'Источник данных'
   $('pause').hidden = !isDemo
   $('pause').title = paused ? 'Продолжить демо' : 'Пауза демо'
   $('pause').setAttribute('aria-label', $('pause').title)
@@ -495,7 +546,7 @@ function render() {
     $('bottom'),
     isDemo
       ? `<span class="led"></span>${paused ? 'Демо на паузе' : 'Учебные данные'}${button('live', dimensions(live?.info) ? 'К игре' : 'Подключить игру', 'live')}`
-      : `<span class="led"></span>${scanning ? scanMessages[scan] : live?.online ? 'localhost:8111' : 'Нет связи'}${d ? button('demo', 'Демо', 'play') : ''}`,
+      : `<span class="led"></span>${model.event ? `<span class="event-label" title="Справочные точки противника · возможные места">${locations[model.event.id]} · Точек ${model.referencePoints.length}</span>` : scanning ? scanMessages[scan] : live?.online ? 'localhost:8111' : 'Нет связи'}${d ? button('demo', 'Демо', 'play') : ''}`,
   )
 }
 function layers() {
@@ -504,7 +555,9 @@ function layers() {
     $('layerMenu'),
     groups.map((k) => check(k, groupNames[k])).join('') +
       (model.air
-        ? check('airRunways', 'Союзные ВПП') +
+        ? check('escalation', 'Ядерная эскалация') +
+          '<small class="event-label" id="guideLayerInfo"></small>' +
+          check('airRunways', 'Союзные ВПП') +
           check('airGround', 'Наземная техника') +
           check('airLabels', 'Подписи отметок игры') +
           check('gauges', 'Приборы в полёте')
@@ -525,6 +578,7 @@ function sourceContent() {
   fill(
     $('content'),
     `<p>${ready ? 'Карта подключена. ' + (live.objects?.length ? 'Доступны объекты на карте.' : 'Координаты объектов недоступны.') : live?.online ? 'Игра запущена. Ожидание активной карты.' : 'Нет ответа от localhost:8111.'}</p>
+    ${model.event ? `<p class="event-label">Ядерная эскалация · ${guideStatus()}</p><p>Значки с вопросом показывают возможные места объектов противника по справочнику majorlier. Это не подтверждение их присутствия. Скрыть их можно в «Слои».</p>` : ''}
     <div class="options">
     ${button('live', 'Игра · localhost:8111', 'live', mode === 'live' ? 'primary' : '')}
     ${button('demo', 'Демонстрация', 'play', mode === 'demo' ? 'primary' : '')}
@@ -534,6 +588,7 @@ function sourceContent() {
 function drawSettings() {
   $('content')._html = null
   fill($('content'), settingsPanel(config))
+  updateGuide()
   updateScanStatus()
 }
 function dialog(type) {

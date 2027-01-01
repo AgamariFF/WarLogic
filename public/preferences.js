@@ -1,4 +1,5 @@
 import { icon } from './icons.js'
+import { eventLayers } from './escalation.js'
 const read = (key) => {
   try {
     return JSON.parse(localStorage.getItem('wl.' + key))
@@ -162,6 +163,8 @@ export function defaults(id) {
   values.objectiveBases = id === 'air'
   for (const [key] of [...airMap, ...airNotes]) values[key] = id === 'air' && key !== 'airGround'
   values.airTypes = id === 'air'
+  values.escalation = id === 'air'
+  for (const [key] of eventLayers) values[key] = id === 'air'
   Object.assign(values, { minRunway: 1000, fuelLimit: 15 })
   if (id === 'air') Object.assign(values, { gauges: true, auto: true, fuelTime: true })
   return values
@@ -235,7 +238,20 @@ export function settingsPanel(tab) {
     `<h3>${title}</h3>${fields.map((args) => check(...args)).join('')}`
   let body = schema[tab].map(section).join('')
   if (tab === 'map' && profile === 'air')
-    body = section(['Авиация', ...airMap]) + airSlider('minRunway') + body
+    body =
+      section(['Авиация', ...airMap]) +
+      airSlider('minRunway') +
+      section([
+        'Ядерная эскалация',
+        [
+          'escalation',
+          'Справочные точки противника',
+          'Автоматически при совпадении карты события и сторон',
+        ],
+        ...eventLayers,
+      ]) +
+      '<p id="guideInfo"></p><p>Пунктир и «?» обозначают возможные места из справочника majorlier. Приблизьте карту, чтобы разделить группу. Расстановка может измениться в ходе боя.</p>' +
+      body
   if (tab === 'gauges') {
     if (profile === 'air')
       body =

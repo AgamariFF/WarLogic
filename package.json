@@ -1,6 +1,6 @@
 {
   "name": "warlogic",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "description": "Автоматическая локальная карта танковых и воздушных боёв War Thunder",
   "type": "module",
@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server.mjs --open --minimap",
     "serve": "node server.mjs",
+    "guide": "node import-guide.mjs --download",
     "test": "node --test"
   }
 }

@@ -2,6 +2,15 @@ import { clamp, distance, heading, onMap, rowName, sector, lengthText } from './
 import { tank } from './icons.js'
 const tankPath = new Path2D(tank)
 const C = { enemy: '#ff6469', ally: '#61adff', other: '#d3dce5', player: '#52f1c7', ping: '#ffdb4d' }
+const referenceColor = '#ff9984'
+const referenceKinds = {
+  field: { label: 'аэродром', icon: new Path2D('M-4 -6H4V6H-4ZM0 -5V-3M0 -1V1M0 3V5') },
+  fuel: { label: 'топливный склад', icon: new Path2D('M0 -7Q-9 3 -3 6Q0 8 3 6Q9 3 0 -7Z') },
+  supply: { label: 'склад', icon: new Path2D('M-6 5V-2L0 -6L6 -2V5ZM-3 5V0H3V5M-3 2.5H3') },
+  assembly: { label: 'площадка', icon: new Path2D('M-5 -5H5V5H-5ZM-2 0H2M0 -2V2') },
+  post: { label: 'опорный пункт', icon: new Path2D('M-4 6V-6L6 -3L-4 0') },
+  site: { label: 'объект', icon: new Path2D('M0 -6L6 -3V3L0 6L-6 3V-3ZM-6 -3L0 0L6 -3M0 0V6') },
+}
 const rad = Math.PI / 180
 function line(ctx, x, y, u, v) {
   ctx.beginPath()
@@ -389,6 +398,67 @@ export class BattleMap {
     }
     ctx.restore()
   }
+  // References are drawn separately from live objects. Clusters exist only in
+  // screen coordinates for this frame and never enter selection or tracking.
+  references(ctx, points) {
+    const scale = clamp(this.markSize, 0.86, 1.16)
+    const spacing = 34 * scale
+    const groups = []
+    for (const p of points) {
+      if (!onMap(p) || !Object.hasOwn(referenceKinds, p.kind)) continue
+      const { x, y } = this.pos(p)
+      if (x < -16 || y < -16 || x > this.w + 16 || y > this.h + 16) continue
+      const group = groups.find((g) => Math.abs(g.x - x) < spacing && Math.abs(g.y - y) < spacing)
+      if (group) {
+        group.count++
+        group.x += (x - group.x) / group.count
+        group.y += (y - group.y) / group.count
+        group.kinds.add(p.kind)
+      } else groups.push({ x, y, count: 1, kinds: new Set([p.kind]) })
+    }
+    let hint
+    for (const { x, y, count, kinds } of groups) {
+      const hover =
+        !this.drag &&
+        this.hover &&
+        (Math.hypot(this.hover.x - x, this.hover.y - y) < 15 * scale ||
+          Math.hypot(this.hover.x - x - 10 * scale, this.hover.y - y + 10 * scale) <= 6 * scale)
+      const entries = [...kinds].map((kind) => referenceKinds[kind])
+      if (hover) {
+        const names = entries.map((entry) => entry.label).join(', ')
+        hint =
+          'Возможно · ' +
+          (entries.length > 2 || (entries.length > 1 && this.w < 390)
+            ? 'группа из ' + count + ' точек'
+            : names)
+      }
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.scale(scale, scale)
+      ctx.lineJoin = 'round'
+      ctx.lineWidth = 1.5
+      ctx.strokeStyle = hover ? '#ffdbd1' : referenceColor
+      ctx.fillStyle = hover ? '#482c31' : '#271f26dc'
+      ctx.setLineDash([3.5, 2.5])
+      ctx.beginPath()
+      ctx.roundRect(-11, -11, 22, 22, 6)
+      ctx.fill()
+      ctx.stroke()
+      ctx.setLineDash([])
+      if (count === 1) ctx.stroke(entries[0].icon)
+      else {
+        ctx.fillStyle = '#ffd2c8'
+        ctx.font = '800 12px Manrope, sans-serif'
+        ctx.fillText(String(count), 0, 0, 17)
+      }
+      disk(ctx, 10, -10, 6, referenceColor, '#331e24')
+      ctx.fillStyle = '#331e24'
+      ctx.font = '800 10px Manrope, sans-serif'
+      ctx.fillText('?', 10, -10)
+      ctx.restore()
+    }
+    return hint
+  }
   runways(ctx, fields) {
     const { me, visible } = this.model
     const placed = []
@@ -501,6 +571,8 @@ export class BattleMap {
     ctx.fillStyle = edge
     ctx.fillRect(0, 0, this.w, this.h)
     if (s.grid) this.grid(ctx, d)
+    const refs = this.model.referencePoints
+    const referenceHint = refs?.length && this.references(ctx, refs)
     if (this.model.runways?.length) this.runways(ctx, this.model.runways)
     if (this.model.air && s.airLabels) {
       const previous = []
@@ -610,7 +682,12 @@ export class BattleMap {
     ctx.restore()
     if (this.hover && !this.drag && onMap(this.point(this.hover))) {
       const p = this.hit(this.hover)
-      if (p || (me && s.cursor)) {
+      const y = this.hover.y < 60 ? this.hover.y + 38 : this.hover.y - 38
+      const overPlayer =
+        s.own && a && Math.hypot(a.x - this.hover.x, a.y - this.hover.y) < 23 * this.markSize
+      if (!p && referenceHint && !overPlayer) {
+        chip(ctx, this.hover.x, y, referenceHint, referenceColor, this.w)
+      } else if (p || (me && s.cursor)) {
         const point = this.point(this.hover)
         const where = sector(p || point, d)
         const label = p?.lastSeen ? 'Последняя отметка' : p ? p.name : where === '—' ? '' : where
@@ -624,7 +701,6 @@ export class BattleMap {
             lengthText(distance(me, toMarker ? p : point, d), s.auto)
         }
         const text = [label, detail].filter(Boolean).join('  ·  ')
-        const y = this.hover.y < 60 ? this.hover.y + 38 : this.hover.y - 38
         chip(ctx, this.hover.x, y, text, ping ? C.ping : p ? '#ffffff' : s.accent, this.w)
       }
     }
