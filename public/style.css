@@ -2448,7 +2448,7 @@ dialog.hud-dialog {
   gap: 8px;
   margin: 0 0 12px;
 }
-#hudUnit {
+#hudUnit, #hudMargin {
   background: #14232e;
   color: var(--mint);
   border: 1px solid var(--line);
@@ -2456,6 +2456,22 @@ dialog.hud-dialog {
   padding: 5px 10px;
   border-radius: 7px;
 }
+#flightAlerts {
+  border-top: 1px solid var(--line);
+  padding: 10px 0 12px;
+}
+.alert-heading, .alert-heading label, .alert-switches {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.alert-heading strong { font-size: 15px; }
+.alert-heading label, #limitHint { color: var(--muted); font-size: 12px; }
+#hudPanel .alert-switches .check { font-size: 14px; padding-block: 4px; border: 0; gap: 10px; }
+#hudPanel .low-hint { color: #ff9a93; font-size: 12px; margin: 0; }
+#hudPanel:has(#flightAlerts:not([hidden])) #hudScreen { max-height: 23dvh; }
 #hudLayerHint {
   display: block;
   margin-bottom: 12px;
@@ -2479,6 +2495,21 @@ dialog.hud-dialog {
   touch-action: none;
   cursor: crosshair;
 }
+#hudExample {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+#hudExample select { width: auto; font-size: 13px; padding: 5px 8px; }
+#hudSample, .hud-alt-example {
+  opacity: var(--hud-opacity);
+  font-size: min(calc(clamp(13px, 4cqw, 16px) * var(--size)), 16px);
+  font-weight: 800;
+  white-space: nowrap;
+}
 #hudSample {
   --half-width: 2.5em;
   --half-height: 1em;
@@ -2491,18 +2522,9 @@ dialog.hud-dialog {
   display: grid;
   justify-items: center;
   gap: 0.16em;
-  font-size: calc(clamp(13px, 4cqw, 16px) * var(--size));
-  font-weight: 800;
-  white-space: nowrap;
   cursor: grab;
 }
-#hudSample.with-radio {
-  --half-width: 3.45em;
-}
-#hudSample.with-both {
-  --half-height: 2.08em;
-}
-#hudSample > span {
+#hudSample > span, .hud-alt-example {
   width: 5em;
   height: 2em;
   display: grid;
@@ -2513,11 +2535,29 @@ dialog.hud-dialog {
   border-radius: 0.38em;
   box-shadow: 0 2px 6px #0005;
 }
-#hudSample > #hudSampleHeight {
+.hud-alt-example {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: default;
   width: 6.9em;
   color: var(--mint);
   border-color: #54cdbd;
 }
+#hudSampleDuplicate {
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+#hudSample.with-warning {
+  --half-width: 6.25em;
+  font-size: min(calc(clamp(13px, 4cqw, 16px) * var(--size)), 7.5cqw, 16px);
+}
+#hudSample > #hudSampleLimit, .hud-alt-example.low {
+  color: #ff9393;
+  border-color: #fa6565;
+}
+#hudSample > #hudSampleLimit { width: 12.5em; }
 #hudScreen:active,
 #hudScreen:active #hudSample {
   cursor: grabbing;
@@ -2530,6 +2570,7 @@ dialog.hud-dialog {
   margin: 3px 0 10px;
 }
 .hud-tools button {
+  flex-shrink: 0;
   color: var(--mint);
   font-size: 12px;
   min-height: 32px;

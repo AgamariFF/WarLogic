@@ -66,6 +66,26 @@ async function loadGuide() {
   updateGuide()
   if (guide && model.air) render()
 }
+// A reload or a brief interruption in the local connection can happen late in
+// a match after several runways have disappeared. Retain only the map identity
+// and team in this tab, never live coordinates or the list of missing fields.
+let priorEvent, lastRemembered = 0
+try {
+  priorEvent = JSON.parse(sessionStorage.getItem('wl.event'))
+} catch {}
+function activeEvent(frame, guide, swap) {
+  const now = Date.now()
+  const recent = now >= priorEvent?.time && now - priorEvent.time < 45000
+  const result = matchEvent(frame, guide, swap) ||
+    (recent ? matchEvent(frame, guide, swap, priorEvent) : null)
+  if (result?.key && (!recent || priorEvent.key !== result.key || priorEvent.id !== result.id ||
+      priorEvent.enemyTeam !== result.enemyTeam || now - lastRemembered >= 5000)) {
+    priorEvent = { key: result.key, id: result.id, enemyTeam: result.enemyTeam, time: now }
+    lastRemembered = now
+    try { sessionStorage.setItem('wl.event', JSON.stringify(priorEvent)) } catch {}
+  }
+  return result
+}
 function guideStatus() {
   if (!guide)
     return loadingGuide
@@ -428,7 +448,7 @@ function render() {
   model.runways = settings.airRunways ? fields : []
   const eligible = model.air && !model.demo && settings.escalation
   if (eligible) loadGuide()
-  model.event = eligible ? matchEvent(data, guide, settings.swap) : null
+  model.event = eligible ? activeEvent(data, guide, settings.swap) : null
   model.referencePoints = filterReferences(model.event, settings)
   updateGuide()
   updateHud(model, data)

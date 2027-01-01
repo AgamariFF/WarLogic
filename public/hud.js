@@ -3,12 +3,15 @@ import { activeAircraft, validAircraft, manualUnit } from './radio-height.js'
 export { hudDistance } from './hud-distance.js'
 
 const key = 'wl.hud'
-const limits = { x: [0, 100], y: [0, 100], scale: [60, 200], opacity: [30, 100] }
-const defaults = { enabled: false, agl: true, units: {}, x: 50, y: 78, scale: 100, opacity: 90 }
+const limits = { x: [0, 100], y: [0, 100], scale: [60, 200], opacity: [30, 100], margin: [0, 15] }
+const defaults = { enabled: false, agl: true, units: {}, x: 50, y: 78, scale: 100, opacity: 90,
+  gearAlert: true, speedAlert: true, margin: 5 }
 function normalise(source) {
   const units = Object.fromEntries(Object.entries(source?.units || {})
     .filter(([id, unit]) => validAircraft(id) && manualUnit(unit)))
   const result = { ...defaults, enabled: source?.enabled === true, agl: source?.agl !== false, units }
+  result.gearAlert = source?.gearAlert !== false
+  result.speedAlert = source?.speedAlert !== false
   for (const [name, [lo, hi]] of Object.entries(limits)) {
     const value = source?.[name]
     if (Number.isFinite(value)) result[name] = Math.max(lo, Math.min(hi, Math.round(value)))
@@ -23,6 +26,26 @@ function saved() {
   }
 }
 export const hud = { ...saved(), available: null, status: 'Проверка…' }
+export const alertsOn = () => hud.air && (hud.gearAlert || hud.speedAlert)
+export function limitHint() {
+  const f = hud.flight
+  if (!alertsOn()) return 'Предупреждения выключены'
+  if (!hud.enabled) return 'Включите HUD для проверки профиля'
+  if (!hud.aircraft) return 'Ожидание полёта'
+  if (!f || f.type !== hud.aircraft) return 'Ожидание данных самолёта'
+  if (f.status === 'unknown') return 'Профиль не найден. Проверьте справочник через WarLogic-Flight.cmd.'
+  const values = []
+  if (hud.gearAlert) values.push(f.gear ? 'Шасси ' + f.gear + ' км/ч' : 'Нет предела для шасси')
+  if (hud.speedAlert) {
+    if (f.swept && f.sweep === null) values.push('Нет положения крыла')
+    else {
+      if (f.swept) values.push('Крыло ' + f.sweep + '%')
+      if (f.ias) values.push((f.swept ? '≈ ' : '') + f.ias + ' км/ч')
+      if (f.mach) values.push('М ' + (f.mach / 100).toFixed(2).replace('.', ','))
+    }
+  }
+  return values.join(' · ') || 'Нет данных об ограничениях'
+}
 export function hudUnit() {
   return Object.hasOwn(hud.units, hud.aircraft) ? hud.units[hud.aircraft] : 'auto'
 }
@@ -63,6 +86,7 @@ const states = {
 function stop() {
   clearTimeout(timer)
   hud.radio = null
+  hud.flight = null
   activeKey = ''
   connection?.abort()
   connection = null
@@ -92,12 +116,19 @@ async function listen(params) {
       buffer = rows.pop()
       for (const row of rows) {
         const msg = JSON.parse(row)
-        const changed = hud.radio !== msg.radio || hud.scaleUnit !== msg.unit
+        const changed = hud.radio !== msg.radio || hud.scaleUnit !== msg.unit ||
+          JSON.stringify(hud.flight) !== JSON.stringify(msg.flight)
+        hud.flight = msg.flight
         hud.radio = msg.radio
         hud.scaleUnit = msg.unit
         const showing = msg.radio === 'altitude'
-        const text = showing
+        const text = msg.flight?.warning
+          ? msg.flight.warning.level === 1 ? 'Приближение к пределу'
+            : msg.flight.warning.delta ? 'Предел превышен' : 'На пределе'
+          : showing
           ? msg.state === 'active' ? 'Метка и высота над землёй' : 'Высота над землёй'
+          : msg.flight && msg.state === 'waiting'
+            ? 'HUD работает · предупреждений нет'
           : msg.radio && !params.ping && msg.state === 'waiting'
             ? 'Ожидание радиовысоты' : states[msg.state] || states.error
         if (changed && text === hud.status) announce()
@@ -124,7 +155,7 @@ function sync() {
       ? 'Ожидание данных'
       : model.demo
         ? 'В демо HUD на паузе'
-        : model.settings?.ping === false && !useRadio
+        : model.settings?.ping === false && !useRadio && !alertsOn()
           ? 'Включите слой жёлтых меток'
           : null
   if (!hud.available || paused) {
@@ -133,6 +164,10 @@ function sync() {
     return
   }
   const params = { action: 'subscribe', ...layout(), minimap: minimap && !model?.air }
+  if (alertsOn()) {
+    params.limits = { gear: hud.gearAlert, speed: hud.speedAlert, margin: hud.margin }
+    params.ping = model.settings?.ping !== false
+  }
   if (useRadio) {
     const unit = hudUnit()
     params.radio = { aircraft: unit === 'auto' ? '' : hud.aircraft, unit }
@@ -180,11 +215,16 @@ export function configureHud(changes) {
   sync()
   announce()
 }
-export async function previewHud() {
+export async function previewHud(low = true) {
   if (!hud.available) return false
   try {
     const params = { action: 'preview', ...layout() }
-    if (hud.air && hud.agl) params.sample = model?.settings?.ping === false ? 'agl' : 'both'
+    if (alertsOn() && (!hud.agl || low))
+      Object.assign(params, { sample: 'limits', gear: hud.gearAlert, height: hud.agl })
+    else if (hud.air && hud.agl) {
+      const withDistance = model?.settings?.ping !== false
+      params.sample = low ? (withDistance ? 'lowBoth' : 'low') : (withDistance ? 'both' : 'agl')
+    }
     const res = await post(params, AbortSignal.timeout(3500))
     if (res.ok) return (await res.json()).ok === true
   } catch {}

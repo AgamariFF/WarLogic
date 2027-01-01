@@ -113,6 +113,25 @@ try {
   await waitLine('both 560 1 50 78 100 90 82 1')
   await click('#hudButton')
   assert.equal(await page.isChecked('#hudAgl'), true)
+  const box = (id) => page.locator(id).boundingBox()
+  const screen = await box('#hudScreen')
+  const top = await box('#hudSampleHeight')
+  const center = await box('#hudSampleDuplicate')
+  assert.ok(Math.abs(top.y - screen.y) < 2)
+  assert.ok(Math.abs(center.y + center.height / 2 - screen.y - screen.height / 2) < 2)
+  assert.ok(Math.abs(center.x + center.width / 2 - screen.x - screen.width / 2) < 2)
+  assert.equal(await page.innerText('#hudSampleHeight'), 'AGL 36 м')
+  assert.equal(await page.innerText('#hudSampleLimit'), 'ШАССИ · +18 км/ч')
+  await page.locator('#hud-y').press('Home')
+  assert.equal((await box('#hudSampleHeight')).y, top.y)
+  assert.ok((await box('#hudSample')).y > top.y + top.height)
+  await action('hud-reset')
+  await page.locator('#hudScenario').selectOption('normal')
+  assert.equal(await page.isVisible('#hudSampleDuplicate'), false)
+  assert.equal(await page.innerText('#hudSampleHeight'), 'AGL ≈ 82 м')
+  assert.equal(await page.isVisible('#hudSampleDistance'), true)
+  await page.locator('#hudScenario').selectOption('low')
+  assert.equal(await page.isVisible('#hudSampleDuplicate'), true)
   await page.locator('#hudUnit').selectOption('ft')
   await waitLine('both 560 1 50 78 100 90 25 0')
   await click('#hudAgl')
@@ -130,6 +149,21 @@ try {
   await waitLine('show 560 1 50 78 100 90')
   await click('#hudButton')
   await page.locator('#hudAglHint').filter({hasText: 'не передаёт'}).waitFor()
+  instruments.type = 'f-5t_thailand'
+  state['gear, %'] = 10
+  state['IAS, km/h'] = 469
+  await waitLine('flight 50 78 100 90 561 1 0 0 1 1 13')
+  await page.locator('#limitHint').filter({ hasText: 'Шасси 482 км/ч' }).waitFor()
+  await page.locator('#hudMargin').selectOption('0')
+  await waitLine('show 560 1 50 78 100 90')
+  state['IAS, km/h'] = 511
+  await waitLine('flight 50 78 100 90 561 1 0 0 1 2 29')
+  await click('#hudGearAlert')
+  await waitLine('show 560 1 50 78 100 90')
+  state['IAS, km/h'] = 1460
+  await waitLine('flight 50 78 100 90 561 1 0 0 2 2 2')
+  await click('#hudSpeedAlert')
+  await waitLine('show 560 1 50 78 100 90')
   await close()
   player.type = initial
   instruments.valid = state.valid = false

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { dimensions, isPing, isVisibleMarker } from './public/logic.js'
 import { hudDistance } from './public/hud-distance.js'
 import { manualUnit, radioHeight, validAircraft } from './public/radio-height.js'
+import { flightCatalog, flightLimits } from './flight-limits.mjs'
 
 const exe = fileURLToPath(new URL('./native/WarLogicHUD.exe', import.meta.url))
 const exact = (v, keys) =>
@@ -20,10 +21,17 @@ const layout = (p) =>
 export function hudLine(p) {
   if (p?.action === 'hide' && exact(p, ['action'])) return 'hide'
   const preview = p?.action === 'preview'
+  if (preview && p.sample === 'limits' && exact(p, ['action', ...position, 'sample', 'gear', 'height']) &&
+      layout(p) && typeof p.gear === 'boolean' && typeof p.height === 'boolean') {
+    return ['testflight', ...position.map((k) => p[k]), 0, 0, p.height ? 37 : 0, 0,
+      p.gear ? 1 : 2, 2, 18].join(' ')
+  }
   if (preview && exact(p, ['action', ...position, 'sample']) && layout(p)) {
     const args = position.map((k) => p[k])
     if (p.sample === 'agl') return ['testagl', 82, 1, ...args].join(' ')
     if (p.sample === 'both') return ['testboth', 455, 1, ...args, 82, 1].join(' ')
+    if (p.sample === 'low') return ['testagl', 36, 0, ...args].join(' ')
+    if (p.sample === 'lowBoth') return ['testboth', 455, 1, ...args, 36, 0].join(' ')
     return null
   }
   if (!preview && p?.action !== 'show') return null
@@ -41,11 +49,18 @@ export function hudLine(p) {
   ].join(' ')
 }
 
-export function liveLine(placement, ping, agl) {
+export function liveLine(placement, ping, agl, warning) {
   if (!exact(placement, position) || !layout(placement)) return 'hide'
   const signal = ping && hudLine({ action: 'show', ...placement, ...ping })
-  if (agl?.status !== 'altitude' || !range(agl.meters, 0, 9999) || typeof agl.approx !== 'boolean')
-    return signal || 'hide'
+  const heightOK = agl?.status === 'altitude' && range(agl.meters, 0, 9999) && typeof agl.approx === 'boolean'
+  if (warning && range(warning.kind, 1, 4) && range(warning.level, 1, 2) &&
+      range(warning.delta, warning.level === 2 ? 0 : 1, 9999)) {
+    return ['flight', ...position.map((k) => placement[k]),
+      signal ? ping.meters + 1 : 0, signal ? Number(ping.approx) : 0,
+      heightOK ? agl.meters + 1 : 0, heightOK ? Number(agl.approx) : 0,
+      warning.kind, warning.level, warning.delta].join(' ')
+  }
+  if (!heightOK) return signal || 'hide'
   const height = [agl.meters, Number(agl.approx)]
   return signal
     ? ['both', ...signal.split(' ').slice(1), ...height].join(' ')
@@ -55,6 +70,10 @@ export function liveLine(placement, ping, agl) {
 const validRadioConfig = (p) =>
   exact(p, ['aircraft', 'unit']) &&
   ((p.aircraft === '' && p.unit === 'auto') || (validAircraft(p.aircraft) && manualUnit(p.unit)))
+
+const validLimits = (p) => exact(p, ['gear', 'speed', 'margin']) &&
+  typeof p.gear === 'boolean' && typeof p.speed === 'boolean' && (p.gear || p.speed) &&
+  range(p.margin, 0, 15)
 
 export function distanceFromSnapshot(snapshot, now = Date.now()) {
   if (!snapshot?.online || !Array.isArray(snapshot.objects)) return null
@@ -113,7 +132,7 @@ export class WindowsHud {
 // A live HTTP connection scopes the background work to open WarLogic tabs.
 // Poll on the server so Chromium's background timer throttling cannot leave
 // the HUD showing an old reading or miss a short-lived ping.
-export function hudService(driver, snapshot, clock = Date.now) {
+export function hudService(driver, snapshot, clock = Date.now, catalog = flightCatalog()) {
   const clients = new Map()
   let timer,
     running = false,
@@ -139,20 +158,22 @@ export function hudService(driver, snapshot, clock = Date.now) {
     running = true
     let next = 260
     try {
-      const frame = await snapshot(client.minimap, !!client.radio)
+      const fast = Boolean(client.radio || client.limits)
+      const frame = await snapshot(client.minimap, fast)
       if (client !== current()) {
         next = 0
         return
       }
       if (!frame?.info?.valid) next = 950
-      else if (client.radio) next = 155
+      else if (fast) next = 155
       const now = clock()
       const reading = client.ping && distanceFromSnapshot(frame, now)
       const agl = client.radio && radioHeight(frame, client.radio, now, client.scaleCache)
+      const flight = client.limits && flightLimits(frame, client.limits, catalog, now, client.memory)
       if (clock() >= previewUntil) {
-        const command = liveLine(client.layout, reading, agl)
+        const command = liveLine(client.layout, reading, agl, flight?.warning)
         const ok = driver.write(command)
-        client.notify(!ok ? 'error' : reading ? 'active' : 'waiting', agl || null)
+        client.notify(!ok ? 'error' : reading ? 'active' : 'waiting', agl || null, flight || undefined)
       }
     } catch {
       if (client === current()) {
@@ -207,10 +228,13 @@ export function hudService(driver, snapshot, clock = Date.now) {
     // The only visible sample permitted from HTTP is the built-in preview.
     // Live distances are computed from local telemetry, never supplied by a page.
     const base = ['action', ...position, 'minimap']
-    const withRadio = exact(input, [...base, 'radio', 'ping']) &&
-      validRadioConfig(input.radio) && typeof input.ping === 'boolean' && input.minimap === false
+    const withRadio = validRadioConfig(input?.radio)
+    const withLimits = validLimits(input?.limits)
+    const air = (withRadio || withLimits) &&
+      exact(input, [...base, 'ping', ...(withRadio ? ['radio'] : []), ...(withLimits ? ['limits'] : [])]) &&
+      typeof input.ping === 'boolean' && input.minimap === false
     if (
-      !(exact(input, base) || withRadio) ||
+      !(exact(input, base) || air) ||
       input.action !== 'subscribe' ||
       !layout(input) ||
       typeof input.minimap !== 'boolean'
@@ -229,13 +253,15 @@ export function hudService(driver, snapshot, clock = Date.now) {
       sent = 0
     const client = {
       minimap: input.minimap,
-      ping: !withRadio || input.ping,
+      ping: !air || input.ping,
       radio: withRadio && input.radio,
+      limits: withLimits && input.limits,
+      memory: {},
       scaleCache: {},
       layout: Object.fromEntries(position.map((k) => [k, input[k]])),
-      notify(state, agl) {
+      notify(state, agl, flight) {
         if (res.destroyed || res.writableEnded) return
-        const message = JSON.stringify({ state, radio: agl?.status, unit: agl?.unit })
+        const message = JSON.stringify({ state, radio: agl?.status, unit: agl?.unit, flight })
         if (message !== last || clock() - sent >= 4000) {
           if (res.writableLength > 1024) {
             res.destroy()

@@ -61,13 +61,14 @@ function sameStrip(f, point) {
   return length >= 199 && length <= 501 && Math.hypot(a + c - f.a - f.c, b + e - f.b - f.e) < 30
 }
 
-function examine(map, lines, info, d) {
+function examine(map, lines, info, d, previous) {
   if (!map || !Object.hasOwn(locations, map.id) || !Array.isArray(map.points) || map.points.length > 500)
     return null
   const matched = new Map()
+  const liveFields = new Set()
   const changed = new Set()
   const teams = [0, 0, 0]
-  let enemyTeam = null
+  let enemyTeam = previous?.enemyTeam ?? null
   const points = []
   for (const p of map.points) {
     if (
@@ -105,10 +106,12 @@ function examine(map, lines, info, d) {
         continue
       }
       matched.set(key, { point, side: line.side, opposite })
-      if (p.kind === 'field') teams[p.team]++
+      if (p.kind === 'field') {
+        teams[p.team]++
+        liveFields.add(point)
+      }
     }
   }
-  if (teams[1] < 2 || teams[2] < 2) return null
   // Auxiliary pads may change ownership while the airfields remain stable.
   // Do not draw a friendly pad as an opposing reference or infer a new team from it.
   let pads = 0
@@ -118,24 +121,26 @@ function examine(map, lines, info, d) {
     else changed.add(point)
   }
   const major = lines.filter((f) => f.length > 1000)
-  // In some matches the client sends only the full set of long runways.
-  // Require every reference strip, every observed major runway and both sides
-  // to agree before accepting this alternate signature without support pads.
+  // Long runways disappear over the course of the event. In a late join
+  // compare the surviving set, not the initial number of strips.
   const fieldCount = map.points.filter((p) => p.kind === 'field').length
-  const complete = teams[1] >= 5 && teams[2] >= 5 &&
-    teams[1] + teams[2] === fieldCount && major.length === fieldCount
-  if (pads < 2 && !complete) return null
+  const distinct = major.filter((f) => f.length >= 3500).length
+  const subset = fieldCount >= 10 && liveFields.size === major.length &&
+    (previous || (teams[1] && teams[2] &&
+      (major.length >= 6 || (major.length >= 4 && distinct >= 2))))
+  if (!subset && (teams[1] < 2 || teams[2] < 2 || pads < 2)) return null
   if (teams[1] + teams[2] < major.length * 0.75) return null
   return {
     id: map.id,
     runwaysOnly: pads < 2,
     enemyTeam,
     matched: matched.size,
-    points: points.filter((p) => p.team === enemyTeam && !changed.has(p)),
+    points: points.filter((p) => p.team === enemyTeam && !changed.has(p) &&
+      (p.kind !== 'field' || liveFields.has(p))),
   }
 }
 
-export function matchEvent(frame, guide, swap = false) {
+export function matchEvent(frame, guide, swap = false, previous = null) {
   const info = frame?.info
   if (
     !frame?.online ||
@@ -150,14 +155,20 @@ export function matchEvent(frame, guide, swap = false) {
     return null
   const d = dimensions(info, false)
   if (!d) return null
+  const key = Number.isInteger(info.map_generation)
+    ? JSON.stringify([info.map_generation, info.map_min, info.map_max, info.grid_zero, info.grid_steps, swap])
+    : null
+  const prior = key && previous?.key === key && [1, 2].includes(previous.enemyTeam) ? previous : null
   const lines = observed(frame.objects, info, d, swap)
-  if (lines.length < 6) return null
+  if (lines.length < 4 && !prior) return null
+  if (!lines.length && !frame.objects.some((p) => p?.icon === 'Player')) return null
   let found = null
   for (const map of guide.maps) {
-    const candidate = examine(map, lines, info, d)
+    if (prior && prior.id !== map?.id) continue
+    const candidate = examine(map, lines, info, d, prior)
     if (!candidate) continue
     if (found) return null
-    found = candidate
+    found = { ...candidate, key }
   }
   return found
 }

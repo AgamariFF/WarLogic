@@ -55,5 +55,7 @@ export function radioHeight(frame, config, now = Date.now(), cache = {}) {
   if (!unit) return { status: 'unknownScale' }
   const meters = raw * (unit === 'ft' ? foot : 1)
   if (meters > 9999) return { status: 'noRadio' }
-  return { status: 'altitude', meters: Math.round(meters), approx: !manual, unit }
+  // Keep the 40 m colour boundary on the same side as the unrounded reading.
+  const displayed = meters < 40 ? Math.min(39, Math.round(meters)) : Math.round(meters)
+  return { status: 'altitude', meters: displayed, approx: !manual, unit }
 }

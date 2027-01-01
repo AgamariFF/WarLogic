@@ -72,7 +72,7 @@ test('Four long fields alone, one short strip or a 3:1 team split are insufficie
   assert.equal(matchEvent(unbalanced.frame, unbalanced.guide), null)
 })
 
-test('A complete 6+6 or 5+5 layout survives missing auxiliary pads, partial layouts do not', () => {
+test('Runways may disappear mid-battle without hiding the other reference points', () => {
   for (const n of [5, 6]) {
     const entries = points().filter((p) => p.kind !== 'field')
     for (const team of [1, 2]) {
@@ -82,6 +82,7 @@ test('A complete 6+6 or 5+5 layout survives missing auxiliary pads, partial layo
       }
     }
     const { frame, guide } = fixture(entries)
+    frame.info.map_generation = 18
     frame.objects = frame.objects.slice(2).reverse().map(reverse)
     const match = matchEvent(frame, guide)
     assert.equal(match?.runwaysOnly, true)
@@ -89,7 +90,21 @@ test('A complete 6+6 or 5+5 layout survives missing auxiliary pads, partial layo
     assert.equal(match.enemyTeam, 2)
     assert.equal(matchEvent(frame, guide, true).enemyTeam, 1)
     const first = frame.objects[0]
-    for (const replacement of [[], [frame.objects[1]], [{ ...first, sx: first.sx + 0.01 }],
+    const missing = { ...frame, objects: frame.objects.slice(1) }
+    const joined = matchEvent(missing, guide)
+    assert.equal(joined?.points.length, match.points.length - 1)
+    assert.equal(joined.points.filter((p) => p.kind === 'field').length, n - 1)
+    const oneSide = { ...frame, objects: frame.objects.slice(n) }
+    const lateJoin = matchEvent({ ...frame, objects: frame.objects.slice(n - 1) }, guide)
+    assert.equal(lateJoin?.points.filter((p) => p.kind === 'field').length, 1)
+    assert.equal(matchEvent(oneSide, guide), null)
+    const held = matchEvent(oneSide, guide, false, joined)
+    assert.ok(held?.points.every((p) => p.kind !== 'field'))
+    assert.ok(held.points.some((p) => p.kind === 'site'))
+    assert.equal(matchEvent({ ...oneSide, info: { ...frame.info, map_generation: 19 } }, guide, false, held), null)
+    assert.equal(matchEvent(oneSide, guide, true, held), null)
+    assert.equal(matchEvent(frame, guide, false, held)?.points.length, match.points.length)
+    for (const replacement of [[frame.objects[1]], [{ ...first, sx: first.sx + 0.01 }],
       [{ ...first, color: 'blue' }], [first, first]]) {
       assert.equal(matchEvent({ ...frame, objects: [...replacement, ...frame.objects.slice(1)] }, guide), null)
     }
