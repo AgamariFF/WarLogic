@@ -14,6 +14,6 @@ export function nearestEnemies(me, all, d, kind = 'tank') {
         p !== me && onMap(p) && p.visible !== false && !p.hidden && p.group === 'enemy' && p.kind === kind,
     )
     .map((p) => ({ p, m: distance(me, p, d) }))
-    .sort((a, b) => a.m - b.m)
+    .sort((a, b) => Number(!!a.p.lastSeen) - Number(!!b.p.lastSeen) || a.m - b.m)
     .map((entry) => entry.p)
 }

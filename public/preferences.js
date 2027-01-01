@@ -24,6 +24,11 @@ const schema = {
       ['beam', 'Направление движения'],
       ['trail', 'След движения'],
       ['enemy', 'Противники'],
+      [
+        'scouts',
+        'Мигающие отметки',
+        'В танковых боях при включённом слое противников. Белый контур на карте.',
+      ],
       ['ally', 'Союзники'],
       ['other', 'Точки и ориентиры'],
       ['ping', 'Жёлтые метки «!»', 'Отдельный слой на карте и в списке объектов'],
@@ -225,7 +230,7 @@ export function settingsPanel(tab) {
       body
   }
   return `<label class="check capture-setting">
-    <span>Считывать мини-карту игры<small>Когда 8111 не передаёт объекты или метку „!“. Обработка только видимых отметок окна War Thunder на этом компьютере.</small><small id="scanStatus"></small></span>
+    <span>Считывать мини-карту игры<small>Когда 8111 не передаёт объекты, мигающие отметки или метку „!“. Обработка только видимых отметок окна War Thunder на этом компьютере.</small><small id="scanStatus"></small></span>
     <input type="checkbox" data-global="minimap" ${minimap ? 'checked' : ''}>
     </label><div class="profileNote">Профиль «${profiles[profile]}» · Автосохранение</div>
     <div class="segmented">${nav}</div>

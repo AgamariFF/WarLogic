@@ -22,7 +22,8 @@ export function badge(p) {
   if (p.kind === 'ping') return '<span class="badge ping" aria-hidden="true">!</span>'
   const type = p.group
   const symbol = p.kind === 'zone' ? 'flag' : p.kind === 'base' ? 'pin' : p.kind
-  return `<span class="badge ${type}">${icon(symbol, 22)}</span>`
+  const state = p.blink ? ` scout${p.lastSeen ? ' lastSeen' : ''}` : ''
+  return `<span class="badge ${type}${state}">${icon(symbol, 22)}</span>`
 }
 function spark(samples) {
   if (samples.length < 4) return ''
@@ -57,14 +58,21 @@ export function inspector({ me, target: p, d, settings: s, air, estimated }, sam
   }
   const m = distance(me, p, d),
     formatted = lengthText(m, s.auto).split(' ')
-  const who = p.kind === 'ping' ? 'Сигнал на карте' : labels[p.group]
+  const who = p.lastSeen
+    ? 'Последняя отметка'
+    : p.blink
+      ? 'Мигающая отметка'
+      : p.kind === 'ping'
+        ? 'Сигнал на карте'
+        : labels[p.group]
+  const graph = s.graph && !p.lastSeen ? spark(samples) : ''
   const fixed = ['ping', 'zone', 'base'].includes(p.kind)
   const eta = s.eta && fixed && me?.speed >= 2 ? Math.round((m * 3.6) / me.speed) : null
   const details =
     (s.azimuth ? metric('Азимут', azimuth(bearing(me, p, d)), 'compass') : '') +
     (eta !== null
       ? metric('По прямой ≈', formatTime(eta), 'speed')
-      : !s.targetSpeed
+      : !s.targetSpeed || p.lastSeen
         ? ''
         : fixed || p.group === 'other'
           ? metric('Сектор', sector(p, d), 'grid')
@@ -73,9 +81,9 @@ export function inspector({ me, target: p, d, settings: s, air, estimated }, sam
     <button data-action="locate" title="Показать цель на карте" aria-label="Показать цель на карте">${icon('center', 19)}</button>
     </div>
     ${
-      s.targetRange || s.graph
+      s.targetRange || graph
         ? `<div class="measurement">${s.targetRange ? `<div><span>${air ? 'По карте' : 'Расстояние'}</span><strong>${estimated || p.estimated ? '≈ ' : ''}${formatted[0]} <small>${formatted[1] || ''}</small></strong></div>` : ''}
-    ${s.graph ? spark(samples) : ''}</div>`
+    ${graph}</div>`
         : ''
     }
     ${details ? `<div class="metrics">${details}</div>` : ''}`
@@ -141,13 +149,15 @@ export function showFeed(data, demo, enabled, filter, baseline) {
 }
 export function telemetry(data, model, live) {
   const { d, me, demo } = model
-  const mixed = !demo && data?.minimapStatus === 'pings'
+  const mixed = !demo && ['scouts', 'pings'].includes(data?.minimapStatus)
   $('dataMode').textContent = demo
     ? 'Демо-режим'
     : model.estimated
       ? 'Мини-карта · оценка'
       : mixed
-        ? '8111 и метки «!» по мини-карте'
+        ? data.minimapStatus === 'scouts'
+          ? '8111 + мини-карта'
+          : '8111 и метки «!» по мини-карте'
         : live?.minimapStatus === 'waiting'
           ? 'Чтение мини-карты'
           : live?.online

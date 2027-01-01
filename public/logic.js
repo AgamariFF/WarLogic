@@ -123,7 +123,10 @@ export function identify(item, swap) {
       estimated: item.estimated === true,
     }
   const tag = [item.icon, item.type].join(' ').toLowerCase().replace(/[-_]/g, '')
-  const side = affiliation(item, swap)
+  const side =
+    item.blink === true && item.estimated === true && item.color === 'red'
+      ? 'enemy'
+      : affiliation(item, swap)
   const zone = /capturezone|defendingpoint|bombingpoint|capzone/.test(tag)
   let kind = 'other',
     name = 'Объект'
@@ -143,7 +146,9 @@ export function identify(item, swap) {
             : 'Самолёт',
     ]
   else if (
-    /tank|spaa|atgm|groundvehicle|armou?red|wheeled|tracked|vehicle|antiair|tdestroyer|spg/.test(tag)
+    /tank|spaa|atgm|groundvehicle|groundmodel|ifv|armou?red|wheeled|tracked|vehicle|antiair|tdestroyer|spg/.test(
+      tag,
+    )
   ) {
     kind = 'tank'
     name = /spaa|antiair/.test(tag)
@@ -165,12 +170,14 @@ export function identify(item, swap) {
 }
 
 // A map marker often has no stable ID. Require mutual, unambiguous proximity
-// between adjacent snapshots. Never extrapolate or retain a missing contact.
+// between snapshots. A blinking icon may briefly show its last observed
+// location. No intermediate coordinates are inferred.
+export const BLINK_GAP_MS = 1200
 export class Tracks {
   prev = []
   seq = 0
   at = 0
-  update(raw, at, d, swap = false) {
+  update(raw, at, d, swap = false, allowBlinkHold = true, allowOptical = true) {
     const next = []
     let zone = 0
     for (const item of raw || []) {
@@ -186,12 +193,22 @@ export class Tracks {
             ? String(item.zone_label || item.label || rowName(zone)).slice(0, 3)
             : ''
       if (cls.kind === 'zone') zone++
+      if (cls.kind === 'tank' && cls.group === 'enemy' && (item.blink === true || Number(item.blink) > 0)) {
+        if (!allowBlinkHold || (!allowOptical && item.estimated)) continue
+        cls.blink = true
+        cls.lastSeen = false
+        cls.observedAt = at
+        cls.optical = item.estimated === true
+        cls.estimated = cls.optical
+      }
       next.push({ ...cls, x, y, dx, dy, tag, label, uid, type: item.type })
     }
     const dt = (at - this.at) / 1000
     const old = dt >= 0 && dt < 1.8 ? this.prev : []
     const byTag = new Map()
     for (const p of old) {
+      if (p.blink && (!allowBlinkHold || (!allowOptical && p.optical) || at - p.observedAt > BLINK_GAP_MS))
+        continue
       if (!byTag.has(p.tag)) byTag.set(p.tag, [])
       byTag.get(p.tag).push(p)
     }
@@ -204,8 +221,9 @@ export class Tracks {
         (p.kind === 'player' && /aircraft|airplane|fighter|bomber|helicopter/i.test(p.type))
           ? 1000
           : 50
-      const radius = 6 + Math.max(0.25, dt) * maxStep
       for (const prev of group) {
+        const gap = prev.lastSeen ? (at - prev.observedAt) / 1000 : dt
+        const radius = 6 + Math.max(0.25, gap) * maxStep
         const m = distance(p, prev, d)
         if (m > radius) continue
         for (const [a, b] of [
@@ -224,12 +242,20 @@ export class Tracks {
         inverse = links.get(link?.other)
       const prev = clear(link) && clear(inverse) && inverse.other === p ? link.other : null
       p.key = prev?.key || 'obj' + ++this.seq
-      p.path = (prev?.path || []).filter((q) => at - q.at <= 1800 && q.at < at)
+      p.path = (prev?.lastSeen ? [] : prev?.path || []).filter((q) => at - q.at <= 1800 && q.at < at)
       p.path.push({ x: p.x, y: p.y, at })
       const start = p.path[0],
         elapsed = (at - start.at) / 1000
       p.speed = elapsed >= 0.7 ? (distance(start, p, d) / elapsed) * 3.6 : null
       if (p.kind === 'zone') p.name = p.label === '•' ? 'Ориентир' : 'Точка ' + p.label
+    }
+    if (allowBlinkHold && d && Array.isArray(raw) && next.some((p) => p.group === 'player')) {
+      const live = next.filter((p) => p.group === 'enemy' && p.kind === 'tank')
+      for (const prev of old) {
+        if (!prev.blink || (!allowOptical && prev.optical) || at - prev.observedAt > BLINK_GAP_MS) continue
+        if (live.some((p) => p.key === prev.key || distance(p, prev, d) < 15)) continue
+        next.push({ ...prev, lastSeen: true, speed: null, estimated: true, path: [] })
+      }
     }
     this.at = at
     this.prev = next

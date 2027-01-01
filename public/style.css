@@ -530,6 +530,12 @@ aside {
   color: var(--red);
   background: #ff67681a;
 }
+.badge.scout {
+  box-shadow: inset 0 0 0 1.5px #ffffffcf;
+}
+.badge.lastSeen {
+  opacity: 0.6;
+}
 .badge.ally {
   color: var(--blue);
   background: #5db2ff19;
@@ -709,6 +715,12 @@ nav button:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.objectName small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: normal;
 }
 .entry b {
   white-space: nowrap;

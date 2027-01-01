@@ -41,6 +41,7 @@ function marker(ctx, p, x, y, selected, scale) {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
+  if (p.lastSeen) ctx.globalAlpha *= 0.6
   ctx.lineWidth = 2
   ctx.lineJoin = 'round'
   ctx.shadowBlur = 6
@@ -79,7 +80,8 @@ function marker(ctx, p, x, y, selected, scale) {
       ctx.beginPath()
       ctx.roundRect(-13, -13, 26, 26, 4)
       ctx.fillStyle = '#b93140'
-      ctx.strokeStyle = '#ff8387'
+      ctx.strokeStyle = p.blink ? '#fff' : '#ff8387'
+      if (p.blink) ctx.lineWidth = 2.5
       ctx.fill()
       ctx.stroke()
       ctx.restore()
@@ -504,14 +506,15 @@ export class BattleMap {
       if (p || (me && s.cursor)) {
         const point = this.point(this.hover)
         const where = sector(p || point, d)
-        const label = p ? p.name : where === '—' ? '' : where
+        const label = p?.lastSeen ? 'Последняя отметка' : p ? p.name : where === '—' ? '' : where
         const ping = p?.kind === 'ping'
+        const toMarker = ping || p?.blink
         let detail = where === '—' ? '' : where
-        if (me && (s.cursor || ping)) {
+        if (me && (s.cursor || toMarker)) {
           detail =
-            (p && !ping ? 'До курсора ' : '') +
+            (p && !toMarker ? 'До курсора ' : '') +
             (estimated || p?.estimated ? '≈ ' : '') +
-            lengthText(distance(me, ping ? p : point, d), s.auto)
+            lengthText(distance(me, toMarker ? p : point, d), s.auto)
         }
         const text = [label, detail].filter(Boolean).join('  ·  ')
         const y = this.hover.y < 60 ? this.hover.y + 38 : this.hover.y - 38

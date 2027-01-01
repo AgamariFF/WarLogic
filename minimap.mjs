@@ -333,7 +333,50 @@ function player(view) {
   }
   return points.length === 1 ? points[0] : null
 }
-export function detect(frame, info, onlyPings = false) {
+// The intermittent ground symbol is smaller than a capture diamond, with
+// a bright white border around the red silhouette. Sample all four edges
+// independently so that a nearby white letter or line cannot qualify.
+function framedContact({ classes, size, unit: u }, p) {
+  if (
+    p.c !== red ||
+    p.width < 6 * u ||
+    p.width > 13 * u ||
+    p.height < 2 * u ||
+    p.height > 11 * u ||
+    p.n < 13 * u * u ||
+    p.n > 90 * u * u
+  )
+    return false
+  const lit = (x, y) => x >= 0 && x < size && y >= 0 && y < size && classes[y * size + x] === white
+  const rim = Math.round(2 * u),
+    delta = Math.max(1, Math.floor(u))
+  const edge = (x, y, dx, dy) => {
+    for (let i = Math.max(1, rim - delta); i <= rim + delta; i++)
+      if (lit(x + dx * i, y + dy * i)) return true
+    return false
+  }
+  let top = 0,
+    bottom = 0,
+    left = 0,
+    right = 0
+  const x2 = p.left + p.width - 1,
+    y2 = p.top + p.height - 1
+  for (let x = p.left; x <= x2; x++) {
+    if (edge(x, p.top, 0, -1)) top++
+    if (edge(x, y2, 0, 1)) bottom++
+  }
+  for (let y = p.top; y <= y2; y++) {
+    if (edge(p.left, y, -1, 0)) left++
+    if (edge(x2, y, 1, 0)) right++
+  }
+  return (
+    Math.min(left, right) >= p.height * 0.5 &&
+    Math.min(top, bottom) >= p.width * 0.45 &&
+    top + bottom + left + right >= 1.38 * (p.width + p.height)
+  )
+}
+
+export function detect(frame, info, supplement = false) {
   const view = inspect(frame, info)
   if (!view) return []
   const { size, grid, unit: u, parts, linesX, linesY } = view
@@ -355,7 +398,12 @@ export function detect(frame, info, onlyPings = false) {
     color: 'yellow',
     estimated: true,
   }))
-  if (onlyPings) return alerts
+  const framed = new Set(parts.filter((p) => framedContact(view, p)))
+  for (const p of framed) {
+    const center = { x: p.left + (p.width - 1) / 2, y: p.top + (p.height - 1) / 2 }
+    alerts.push({ ...xy(center), icon: 'Tank', type: 'tank', color: 'red', estimated: true, blink: true })
+  }
+  if (supplement) return alerts
   const me = player(view)
   // A vehicle can touch its team's spawn symbol. Allow for the attached
   // pixels so the diamond-shaped end of a base cannot become another zone.
@@ -388,7 +436,7 @@ export function detect(frame, info, onlyPings = false) {
   for (const p of bases)
     out.push({ ...xy(p), icon: 'respawn_base_tank', type: 'respawn_base_tank', color: tint(p.c) })
   for (const p of parts) {
-    if (p.c !== red && p.c !== blue) continue
+    if (framed.has(p) || (p.c !== red && p.c !== blue)) continue
     if (
       p.width < 6 * u ||
       p.width > 13 * u ||

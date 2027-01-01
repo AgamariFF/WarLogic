@@ -106,6 +106,10 @@ export function demo(t, air = false) {
     }
   }
   if (t % 14 >= 1 && t % 14 < 9) put('map_ping', 0.354, 0.423, 'yellow', 0, 'map_ping', '!')
+  if (t % 14 >= 1 && t % 14 < 9) {
+    objects[4].blink = true
+    if (t % 1 >= 0.5) objects.splice(4, 1)
+  }
   return {
     at: Math.round(t * 1000),
     online: true,

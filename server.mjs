@@ -232,12 +232,23 @@ export function createWarLogicServer({ read = readGame, clock = Date.now, view =
         const options = new URLSearchParams(query)
         const seen = new Set()
         for (const [key, value] of options) {
-          if (seen.has(key) || !['feed', 'minimap', 'pings'].includes(key) || !['0', '1'].includes(value))
+          if (
+            seen.has(key) ||
+            !['feed', 'minimap', 'pings', 'scouts'].includes(key) ||
+            !['0', '1'].includes(value)
+          )
             return send(400)
           seen.add(key)
         }
         const snapshot = await game.snapshot(options.get('feed') === '1')
-        return json(await augment(snapshot, options.get('minimap') !== '0', options.get('pings') === '1'))
+        return json(
+          await augment(
+            snapshot,
+            options.get('minimap') !== '0',
+            options.get('pings') === '1',
+            options.get('scouts') === '1',
+          ),
+        )
       }
       if (path === '/api/map') {
         if (!/^gen=(-1|\d{1,15})$/.test(query)) return send(400)

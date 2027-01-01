@@ -30,6 +30,7 @@ const wait = (t) => p.waitForTimeout(t)
 const game = demo(0)
 let feedReads = 0,
   pingReads = false,
+  scoutReads = false,
   disabled = false,
   current = {
     ...game,
@@ -45,6 +46,7 @@ await p.route('**/api/snapshot*', async (r) => {
   if (feed) feedReads++
   disabled = r.request().url().includes('minimap=0')
   pingReads = r.request().url().includes('pings=1')
+  scoutReads = r.request().url().includes('scouts=1')
   await r.fulfill({
     json: { ...current, at: Date.now(), hud: feed ? current.hud : null, chat: feed ? current.chat : null },
   })
@@ -111,6 +113,45 @@ try {
   assert.equal(await txt('#targetTitle'), 'Цель закреплена')
   await act('auto')
   assert.equal(await txt('#targetTitle'), 'Автовыбор')
+  current.minimapStatus = 'scouts'
+  const flashing = {
+    type: 'tank',
+    icon: 'Tank',
+    color: 'red',
+    blink: true,
+    estimated: true,
+    x: 0.36,
+    y: 0.52,
+  }
+  current.objects.push(flashing)
+  current.objects.find((o) => o.label === 'B').blink = 1
+  await s('#selected .scout').waitFor()
+  assert.equal(scoutReads, true)
+  assert.match(await txt('#modeName'), /8111/)
+  await click('#list .entry:has(.scout)')
+  current.objects.pop()
+  await s('#selected .lastSeen').waitFor({ timeout: 900 })
+  assert.match(await txt('#selected'), /Последняя отметка/)
+  assert.doesNotMatch(await txt('#selected'), /Скорость цели/)
+  assert.equal(await s('#selected .spark').count(), 0)
+  assert.equal(await txt('#targetTitle'), 'Цель закреплена')
+  current.objects.push({ ...flashing, x: 0.361 })
+  await s('#selected .scout:not(.lastSeen)').waitFor()
+  assert.equal(await txt('#targetTitle'), 'Цель закреплена')
+  await act('layers')
+  await click('[data-setting=scouts]')
+  await wait(350)
+  assert.equal(scoutReads, false)
+  assert.equal(await s('#list .scout').count(), 0)
+  assert.equal(await s('#objectivesBar button').count(), 3)
+  assert.equal(await txt('#targetTitle'), 'Автовыбор')
+  await click('[data-setting=scouts]')
+  await act('layers')
+  await s('#selected .scout').waitFor()
+  current.objects.pop()
+  await s('#list .scout').waitFor({ state: 'detached', timeout: 2400 })
+  assert.equal(scoutReads, true)
+  console.log('Realistic battle icon, flash gap, lock, expiry and independent layer OK')
   current.objects = null
   await wait(450)
   assert.equal(await s('.measurement').count(), 0)

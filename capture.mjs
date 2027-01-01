@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { detect } from './minimap.mjs'
-import { isPing } from './public/logic.js'
+import { isPing, identify, dimensions, distance } from './public/logic.js'
 
 const file = fileURLToPath(new URL('./native/WarLogicCapture.exe', import.meta.url))
 export class GameView {
@@ -162,7 +162,7 @@ export class ObjectiveLabels {
 export function markerSource(view, readMarkers = detect) {
   let pending = null
   const labels = new ObjectiveLabels()
-  return async function augment(result, enabled, includePings = false) {
+  return async function augment(result, enabled, includePings = false, includeScouts = false) {
     result.source = '8111'
     if (!enabled || !view) {
       result.minimapStatus = enabled ? 'unavailable' : 'off'
@@ -170,11 +170,12 @@ export function markerSource(view, readMarkers = detect) {
     }
     const info = result.info
     const supplement = !!result.objects?.length
+    const missingPing = includePings && !result.objects?.some(isPing)
     if (
       !info?.valid ||
       !Array.isArray(info.grid_zero) ||
       !Array.isArray(info.grid_size) ||
-      (supplement && (!includePings || result.objects.some(isPing))) ||
+      (supplement && !missingPing && !includeScouts) ||
       info.hud_type !== 1
     ) {
       result.minimapStatus = 'unused'
@@ -194,7 +195,11 @@ export function markerSource(view, readMarkers = detect) {
             const rows = readMarkers(frame, info, supplement)
             if (supplement) {
               labels.seen = []
-              return rows.filter(isPing).map((p) => ({ ...p, estimated: true }))
+              // The shared result must be independent of the first reader's
+              // switches. Apply per-tab filters only after awaiting the frame.
+              return rows
+                .filter((p) => isPing(p) || p.blink === true)
+                .map((p) => ({ ...p, estimated: true }))
             }
             return labels.update(rows, key, result.at, frame, info)
           } finally {
@@ -208,8 +213,23 @@ export function markerSource(view, readMarkers = detect) {
     // Keep the source and all track IDs stable as optical pings come and go.
     // Never append to the array shared with other readers in the 8111 cache.
     if (supplement) {
-      result.minimapStatus = 'pings'
-      if (markers?.length) result.objects = [...result.objects, ...markers]
+      result.minimapStatus = includeScouts ? 'scouts' : 'pings'
+      if (markers?.length) {
+        const d = dimensions(info)
+        const tolerance = Math.max(8, Math.max(...info.grid_size) / 100)
+        const vehicles = includeScouts
+          ? result.objects.filter((o) => {
+              const cls = identify(o)
+              return cls?.group === 'enemy' && cls.kind === 'tank'
+            })
+          : []
+        const extra = markers.filter((p) => {
+          if (isPing(p)) return missingPing
+          if (!includeScouts || !d || !p.blink) return false
+          return !vehicles.some((other) => distance(other, p, d) <= tolerance)
+        })
+        if (extra.length) result.objects = [...result.objects, ...extra]
+      }
       return result
     }
     result.minimapStatus = markers?.length ? 'active' : 'waiting'

@@ -65,9 +65,12 @@ const scanMessages = {
   waiting: 'Чтение мини-карты',
   active: 'Мини-карта · оценка',
   pings: 'Метки «!» по мини-карте',
+  scouts: '8111 + мини-карта',
   unavailable: 'Мини-карта недоступна',
   unused: 'Ожидание данных игры',
 }
+const scoutHint =
+  'Мигающие отметки техники дополняют данные 8111. Между вспышками видна только последняя отмеченная позиция.'
 const scanState = () =>
   mode === 'demo'
     ? 'demo'
@@ -88,14 +91,18 @@ function notice(msg) {
 }
 function updateSelection() {
   const { me, d, air } = model
-  model.visible = objects.filter((p) => (p.kind === 'ping' ? settings.ping : settings[p.group]))
+  model.visible = objects.filter((p) => {
+    if (p.kind === 'ping') return settings.ping
+    if (p.blink) return settings.scouts && settings.enemy
+    return settings[p.group]
+  })
   const previous = model.target?.key
   const wasLocked = selection.locked
   model.target = selection.update(me, model.visible, d, air ? 'air' : 'tank')
   model.locked = selection.locked
   if (wasLocked && !selection.locked) group = 'enemy'
-  if (!model.target || previous !== model.target.key) samples = []
-  if (model.target && Number.isFinite(data?.at) && data.at !== samples.at(-1)?.at) {
+  if (!model.target || previous !== model.target.key || model.target.lastSeen) samples = []
+  if (model.target && !model.target.lastSeen && Number.isFinite(data?.at) && data.at !== samples.at(-1)?.at) {
     samples.push({ at: data.at, m: targetDistance(model.target) })
     samples = samples.filter((q) => data.at - q.at <= 20000).slice(-100)
   }
@@ -180,7 +187,15 @@ function ingest(frame, isDemo) {
   }
   if (stats.start === null) stats.start = frame.at
   map.background(isDemo ? '/terrain.webp' : '/api/map?gen=' + (frame.info.map_generation ?? -1))
-  const incoming = tracks.update(frame.objects, frame.at, d, settings.swap && !isDemo)
+  const allowBlinkHold = settings.scouts && settings.enemy && !model.air
+  const incoming = tracks.update(
+    frame.objects,
+    frame.at,
+    d,
+    settings.swap && !isDemo,
+    allowBlinkHold,
+    isDemo || minimap,
+  )
   const player = incoming.find((p) => p.group === 'player')
   objects = incoming.filter((p) => p.group !== 'player')
   if (player) {
@@ -235,7 +250,10 @@ async function poll() {
   const params = new URLSearchParams()
   if (feed && mode === 'live') params.set('feed', '1')
   if (!minimap || mode === 'demo') params.set('minimap', '0')
-  if (minimap && mode === 'live' && settings.ping && profile === 'ground') params.set('pings', '1')
+  if (minimap && mode === 'live' && profile === 'ground') {
+    if (settings.ping) params.set('pings', '1')
+    if (settings.scouts && settings.enemy) params.set('scouts', '1')
+  }
   const start = performance.now()
   const timeout = setTimeout(() => request.abort(), 2600)
   try {
@@ -338,7 +356,7 @@ function render() {
   const { d, me, target, demo: isDemo } = model
   layout()
   const scan = scanState()
-  const scanning = scan === 'active' || scan === 'waiting' || scan === 'pings'
+  const scanning = ['active', 'waiting', 'pings', 'scouts'].includes(scan)
   $('mode').className = isDemo ? 'demo' : scanning ? 'scanning' : d ? 'connected' : ''
   $('modeName').textContent = isDemo
     ? 'Демо-режим'
@@ -350,6 +368,7 @@ function render() {
           ? 'В ангаре'
           : 'Нет связи'
   $('mode').setAttribute('aria-label', 'Источник данных · ' + $('modeName').textContent)
+  $('mode').title = scan === 'scouts' ? scoutHint : 'Источник данных'
   $('pause').hidden = !isDemo
   $('pause').title = paused ? 'Продолжить демо' : 'Пауза демо'
   $('pause').setAttribute('aria-label', $('pause').title)
@@ -369,7 +388,7 @@ function render() {
   if (me && target)
     fill(
       $('compactTarget'),
-      `<div><b>${esc(target.name)}</b><small>${sector(target, d)} · ${azimuth(bearing(me, target, d))}</small></div>
+      `<div><b>${target.lastSeen ? 'Последняя отметка' : esc(target.name)}</b><small>${sector(target, d)} · ${azimuth(bearing(me, target, d))}</small></div>
     <strong>${fmt(targetDistance(target), target)}</strong>`,
     )
   $('viewport').classList.toggle('inactive', !d)
@@ -423,7 +442,7 @@ function render() {
       (
         p,
       ) => `<button class="entry" ${me ? '' : 'disabled'} data-pick="${p.key}" aria-pressed="${p === target}">
-    ${badge(p)}<span class="objectName">${esc(p.name)}</span><span class="cell">${sector(p, d)}</span>
+    ${badge(p)}<span class="objectName">${esc(p.name)}${p.lastSeen ? '<small>Последняя отметка</small>' : ''}</span><span class="cell">${sector(p, d)}</span>
     <b>${fmt(targetDistance(p), p)}</b>${icon('right', 15)}</button>`,
     )
     .join('')
@@ -449,6 +468,7 @@ function layers() {
   fill(
     $('layerMenu'),
     groups.map((k) => check(k, groupNames[k])).join('') +
+      check('scouts', 'Мигающие отметки') +
       check('ping', 'Жёлтые метки «!»') +
       check('pingRange', 'Дальность до «!» вверху') +
       check('grid', 'Сетка') +
@@ -461,13 +481,14 @@ function layers() {
 }
 function sourceContent() {
   const ready = !!dimensions(live?.info)
+  const scan = scanState()
   fill(
     $('content'),
     `<p>${ready ? 'Карта подключена. ' + (live.objects?.length ? 'Доступны объекты на карте.' : 'Координаты объектов недоступны.') : live?.online ? 'Игра запущена. Ожидание активной карты.' : 'Нет ответа от localhost:8111.'}</p>
     <div class="options">
     ${button('live', 'Игра · localhost:8111', 'live', mode === 'live' ? 'primary' : '')}
     ${button('demo', 'Демонстрация', 'play', mode === 'demo' ? 'primary' : '')}
-    </div><p>${scanMessages[scanState()] || ''}. Демо использует вымышленную карту и учебные объекты.</p>`,
+    </div><p>${scanMessages[scan] || ''}. ${scan === 'scouts' ? scoutHint + ' ' : ''}Демо использует вымышленную карту и учебные объекты.</p>`,
   )
 }
 function drawSettings() {
@@ -501,10 +522,11 @@ function dialog(type) {
   if (type === 'help')
     html(`<h3>Как выбирается цель</h3>
     <p>WarLogic автоматически находит ближайшего видимого противника текущего профиля. Один щелчок по объекту на карте или в списке закрепляет выбор. Если объект пропадёт, автовыбор возобновится.</p>
-    <p>Жёлтые метки «!» появляются перед точками захвата. Дальность до каждой обновляется автоматически, а выбранная цель остаётся прежней. Чтобы закрепить саму метку, нажмите на неё. Знак ≈ означает оценку по мини-карте. Видимость меток и их расстояний в верхней полосе регулируется в меню «Слои».</p>
+    <p>В танковых боях белый контур обозначает мигающую отметку противника. Между вспышками значок ненадолго тускнеет. «Последняя отметка» показывает, где техника была видна в последний раз. Её движение не прогнозируется. Отключить эти отметки можно в меню «Слои».</p>
+    <p>Жёлтые метки «!» появляются перед точками захвата. Дальность до каждой обновляется автоматически, а выбранная цель остаётся прежней. Чтобы закрепить саму метку, нажмите на неё. Видимость меток и их расстояний в верхней полосе регулируется в меню «Слои».</p>
     <p>Наведите мышь на карту, чтобы увидеть расстояние от вашей техники до курсора. Выбранная цель не меняется. В меню «Слои» можно отключить эту подсказку и отдельно настроить точки захвата и базы в верхней полосе.</p>
     <p>Расстояние измеряется по плоскости карты, без перепада высот. Скорость оценивается по перемещению. Азимут отсчитывается от верха карты. Цвет и значок помогают определить тип объекта и команду, но могут быть неточными.</p>
-    <p>Если игра не передаёт позиции, WarLogic ждёт обновления. Оценки по мини-карте могут отклоняться от реальных координат. Считывание можно отключить в настройках.</p>
+    <p>Знак ≈ у расстояния означает оценку по мини-карте или последней видимой позиции. Считывание окна можно отключить в настройках. Отметки, которые игра передаёт через 8111, останутся доступны.</p>
     <div class="shortcuts">${[
       ['Esc', 'Вернуться к автовыбору'],
       ['C', 'Следить за своей позицией'],
@@ -682,7 +704,8 @@ document.addEventListener('input', (e) => {
   if (k) {
     updateSetting(k, input.type === 'range' ? Number(input.value) : input.checked)
     if (k === 'swap' && data) ingest(data, model.demo)
-    if (k === 'ping' && mode === 'live') restartPoll()
+    if ((k === 'scouts' || k === 'enemy') && !input.checked && data) ingest(data, model.demo)
+    if (['ping', 'scouts', 'enemy'].includes(k) && mode === 'live') restartPoll()
   }
   render()
 })
