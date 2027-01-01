@@ -64,10 +64,10 @@ function sameStrip(f, point) {
 function examine(map, lines, info, d) {
   if (!map || !Object.hasOwn(locations, map.id) || !Array.isArray(map.points) || map.points.length > 500)
     return null
-  const matched = new Set()
+  const matched = new Map()
+  const changed = new Set()
   const teams = [0, 0, 0]
-  let pads = 0,
-    enemyTeam = null
+  let enemyTeam = null
   const points = []
   for (const p of map.points) {
     if (
@@ -88,32 +88,43 @@ function examine(map, lines, info, d) {
     if (!p.strip) continue
     if (!Array.isArray(p.strip) || p.strip.length !== 4 || !p.strip.every(Number.isFinite)) return null
     if (!['field', 'fuel', 'supply', 'assembly'].includes(p.kind)) continue
-    let counted = false
     for (const line of lines) {
       if (!sameStrip(line, p)) continue
       const opposite = line.side === 'enemy' ? p.team : 3 - p.team
-      if (enemyTeam !== null && enemyTeam !== opposite) return null
-      enemyTeam = opposite
+      if (p.kind === 'field') {
+        if (enemyTeam !== null && enemyTeam !== opposite) return null
+        enemyTeam = opposite
+      }
       // A duplicated airfield entry is only one piece of evidence.
       const key = [
         Math.round((p.strip[0] + p.strip[2]) / 2),
         Math.round((p.strip[1] + p.strip[3]) / 2),
       ].join('/')
-      if (counted || matched.has(key)) continue
-      counted = true
-      matched.add(key)
+      if (matched.has(key)) {
+        if (matched.get(key).side !== line.side) return null
+        continue
+      }
+      matched.set(key, { point, side: line.side, opposite })
       if (p.kind === 'field') teams[p.team]++
-      else pads++
     }
   }
-  if (teams[1] < 2 || teams[2] < 2 || pads < 2) return null
+  if (teams[1] < 2 || teams[2] < 2) return null
+  // Auxiliary pads may change ownership while the airfields remain stable.
+  // Do not draw a friendly pad as an opposing reference or infer a new team from it.
+  let pads = 0
+  for (const { point, opposite } of matched.values()) {
+    if (point.kind === 'field') continue
+    if (opposite === enemyTeam) pads++
+    else changed.add(point)
+  }
+  if (pads < 2) return null
   const major = lines.filter((f) => f.length > 1000)
   if (teams[1] + teams[2] < major.length * 0.75) return null
   return {
     id: map.id,
     enemyTeam,
     matched: matched.size,
-    points: points.filter((p) => p.team === enemyTeam),
+    points: points.filter((p) => p.team === enemyTeam && !changed.has(p)),
   }
 }
 

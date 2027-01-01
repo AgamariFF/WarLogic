@@ -133,6 +133,23 @@ test('A short strip can rotate around its centre, but cannot move to a different
   assert.equal(matchEvent(frame, guide), null)
 })
 
+test('An auxiliary pad that changes sides does not flip the match or appear as an enemy', () => {
+  const extra = strip(2, 'assembly', 3000, 2500, 3500, 2500)
+  const { frame, guide } = fixture([extra, ...points()])
+  const original = matchEvent(frame, guide)
+  assert.equal(original.enemyTeam, 2)
+  assert.ok(original.points.some((p) => p.kind === 'assembly'))
+  frame.objects[0].color = 'blue'
+  const updated = matchEvent(frame, guide)
+  assert.equal(updated.enemyTeam, 2)
+  assert.equal(updated.points.length, original.points.length - 1)
+  assert.equal(
+    updated.points.some((p) => p.kind === 'assembly'),
+    false,
+  )
+  frame.objects.reverse()
+  assert.deepEqual(matchEvent(frame, guide), updated)
+})
 test('Two colours for the same strip reject the match regardless of which is reported first', () => {
   for (const index of [1, 3, 5]) {
     const { frame, guide } = fixture()
